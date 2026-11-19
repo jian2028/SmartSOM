@@ -67,6 +67,13 @@ matrix:
   - 4
   scenario.factory.buffer_defaults.machine_post.storage.capacity:
   - 4
+  scenario.jobs.due_dates.mixture:
+  - - - 0.2
+      - 2.25
+      - 3.75
+    - - 0.8
+      - 3.0
+      - 4.5
   scenario.factory.machines.defaults.quality_modes:
   - - quality_mode_id: normal
       time_scale: '1'

@@ -19,7 +19,9 @@ CHOSEN = {
     "rho": 0.85,  # step 1a
     "agvs": 10,  # step 1b
     "capacity": 4,  # step 1c
+    "due_scale": 1.5,  # step 1a-due; multiplies both due-date multiplier ranges
 }
+DUE_MIXTURE = ((0.2, 1.5, 2.5), (0.8, 2.0, 3.0))  # V3: (probability, low, high)
 
 BASE_TICKS = 40.0
 ORDERS = {"total": 100, "initial": 8}
@@ -50,7 +52,8 @@ AGV_SUBSETS = {
 }
 
 SEQUENCING = ("EDD", "SPT", "SLACK", "CR")
-PICKUP = ("NPF", "EDSF", "HPOF")
+# HPOF scores only non-empty Post buffers, so it cannot be the sole pickup rule.
+PICKUP = ("NPF", "EDSF", "LPCL")
 POLICIES = {
     "rule-combined": "rule-combined",
     "rule-normal": "rule",
@@ -148,6 +151,17 @@ def arrival_axis(condition, rho=None):
     }
 
 
+def due_axis(scale=None):
+    scale = CHOSEN["due_scale"] if scale is None else scale
+    if scale == 1.0:
+        return {}
+    mixture = [
+        [p, round(low * scale, 3), round(high * scale, 3)]
+        for p, low, high in DUE_MIXTURE
+    ]
+    return {"scenario.jobs.due_dates.mixture": [mixture]}
+
+
 def fixed_rules(sequencing, pickup):
     """The random rule policy restricted to one rule per decision is deterministic."""
     source = ROOT / "configs/algorithms/v3/small/base-random.yaml"
@@ -198,6 +212,21 @@ def build():
         },
         seeds=20,
     )
+    # 1a-due: load alone cannot move on-time delivery into the target band, so
+    # sweep due-date tightness at the chosen load. Normal-mode Rule separates the
+    # slack that the combined Rule deliberately spends on slow processing.
+    for scale, entry in product(
+        (1.0, 1.25, 1.5, 2.0), ("rule-combined", "rule-normal")
+    ):
+        experiment(
+            "1a-due",
+            f"due{int(scale * 100):03d}-{entry}",
+            scene=scenes[4],
+            algorithm=f"v3/small/{POLICIES[entry]}",
+            condition="low",
+            matrix={**arrival_axis("low"), **capacity_axes(4), **due_axis(scale)},
+            seeds=20,
+        )
     # 1b: is the binding resource the machines or the vehicles?
     for agvs in AGV_SUBSETS:
         experiment(
@@ -206,7 +235,7 @@ def build():
             scene=fleets[agvs],
             algorithm=combined,
             condition="low",
-            matrix={**arrival_axis("low"), **capacity_axes(4)},
+            matrix={**arrival_axis("low"), **capacity_axes(4), **due_axis()},
             seeds=20,
         )
     # 1c: buffer capacity in the middle cell and the hardest cell.
@@ -219,7 +248,11 @@ def build():
             scene=scenes[4] if label == "middle" else scenes[8],
             algorithm=combined,
             condition=condition,
-            matrix={**arrival_axis(condition), **capacity_axes(capacity)},
+            matrix={
+                **arrival_axis(condition),
+                **capacity_axes(capacity),
+                **due_axis(),
+            },
             seeds=20,
         )
     # 1d: 4 x 3 map, breakdown-only volatility. Fixed-rule runs use a normal-mode
@@ -231,7 +264,11 @@ def build():
     }
     for k, condition in product(GROUPS, ("normal", "low", "medium")):
         cell = f"k{k}-{condition}"
-        axes = {**arrival_axis(condition), **capacity_axes(CHOSEN["capacity"])}
+        axes = {
+            **arrival_axis(condition),
+            **capacity_axes(CHOSEN["capacity"]),
+            **due_axis(),
+        }
         for entry, algorithm in POLICIES.items():
             experiment(
                 "1d-map",
@@ -267,6 +304,7 @@ def build():
                 **arrival_axis("low"),
                 **capacity_axes(CHOSEN["capacity"]),
                 "scenario.jobs.orders.total": [orders],
+                **due_axis(),
             },
             seeds=20,
         )
