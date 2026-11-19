@@ -1,0 +1,15 @@
+# Shared operational budget for the Small/Medium combined Rule supplement.
+launch:
+  mode: background
+concurrency:
+  mode: manual
+  max_concurrent: 2
+  evaluation_processes: 8
+  evaluation_cpus: 8
+resources:
+  cpus: 20
+  memory_gib: 24
+  guard:
+    max_worker_rss_gib: 16
+    min_host_available_gib: 8
+    min_disk_free_gib: 2

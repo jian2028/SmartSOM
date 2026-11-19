@@ -148,7 +148,24 @@ def test_v3_training_recipes_preserve_confirmed_panel_protocol():
         for scale in ("small", "medium", "large")
         for path in (ROOT / "experiments/v3" / scale).glob("*/experiment.yaml")
     ]
-    assert len(paths) == 27
+    common = {
+        "base-shared",
+        "base-independent",
+        "central",
+        "isl-shared",
+        "isl-independent",
+        "isl-concat-shared",
+        "isl-concat-independent",
+        "random",
+        "rule-slow",
+        "rule-normal",
+        "rule-fast",
+    }
+    for scale in ("small", "medium", "large"):
+        expected = common | ({"rule-combined"} if scale != "large" else set())
+        assert {
+            p.parent.name for p in paths if p.parent.parent.name == scale
+        } == expected
     for path in paths:
         data = yaml.safe_load(path.read_text())
         assert data["validation"]["seeds"] == data["test"]["seeds"] == 50

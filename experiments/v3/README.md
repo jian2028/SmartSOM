@@ -241,16 +241,53 @@ After source freezing and calibration, the current official launch selections ar
 ```sh
 uv run --no-sync smartsom run experiments/v3/small \
   --id base-shared --id isl-shared \
-  --id rule-normal --id rule-fast --id rule-slow --id random \
+  --id rule-combined --id random \
   --first-train-seeds 1 --background --wandb online \
   --output-root /Users/jianni/code/SmartSOM/runs/v3-20261111
 
 uv run --no-sync smartsom run experiments/v3/medium \
   --id base-shared --id isl-shared --id base-independent --id isl-independent \
-  --id rule-normal --id rule-fast --id rule-slow --id random \
+  --id rule-combined --id random \
   --first-train-seeds 1 --background --wandb online \
   --output-root /home/jianni/runs/v3-20261111
 ```
 
 These commands freeze the full authored seed inventory and select only the named
 tasks/first training seed. Do not replace them with an unrestricted directory run.
+
+
+## Combined Rule supplement (PR #43)
+
+The default Rule entry for Small and Medium is now `rule-combined`. It ports the
+complete fixed policy from `codex/rllib-tune-runtime` at
+`990c056319c558321ca960b047cc4fb441693dc2` onto frozen V3 `1e91c81`.
+The independent `policies.rule_combined` and `observations.rule_combined` components
+leave the original Rule, Justin and learned components unchanged. Candidate facts
+reuse the byte-identical V3 implementation; the extra machine-job inputs use only
+public due dates, current nominal work and future machine capabilities.
+
+Machine selection is EDD, then current normal duration, then semantic job ID.
+Mode selection uses remaining due time D and estimated remaining normal work W:
+fast when D < W, normal when W <= D < 1.2 W, otherwise slow. The integer comparison
+5 D < 6 W preserves the upper boundary. Legal-mode fallback and every non-machine
+selection are copied from the PR's BaseRule. This is a new full baseline, not
+Justin with only its speed changed. Legacy `rule-slow`, `rule-normal`, `rule-fast`
+remain reproducible but are not selected for this supplement.
+
+Keep the V3 scenario, reward, deadline and 50 test seeds × four conditions unchanged.
+Use only seed 101 as the evaluation trial identifier; the fixed policy is not trained.
+Run from a new explicit source tag, in a new output root, never by resuming an old
+trial with the new components. Use official `smartsom run` with both
+`--id small/rule-combined --id medium/rule-combined` under `experiments/v3`,
+`--first-train-seeds 1 --profile configs/profiles/v3-rule-combined-server.yaml`.
+This profile requests two tasks, up to eight evaluation workers/CPUs per task,
+20 aggregate CPUs and 24 GiB aggregate memory. It also gives both scales the same
+16 GiB worker RSS guard, 8 GiB available-host guard and 2 GiB free-disk guard,
+so the official multi-scale batch has one consistent operational configuration.
+The CPU and RAM budgets are aggregate; actual evaluation workers remain subject
+to the original admission and resource guards. Source tagging and formal launch
+follow the repository's explicit authorization requirements.
+
+Report each scale separately: full-panel delivery/qualified coverage and drained
+cases, plus costs on the newly recomputed common completed subset for all methods.
+Do not substitute this conditional subset mean for missing full-panel costs.
