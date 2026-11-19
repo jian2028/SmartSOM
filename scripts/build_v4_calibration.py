@@ -57,6 +57,10 @@ AGV_SUBSETS = {
 SEQUENCING = ("EDD", "SPT", "SLACK", "CR")
 # HPOF scores only non-empty Post buffers, so it cannot be the sole pickup rule.
 PICKUP = ("NPF", "EDSF", "LPCL")
+# Delivery (machine choice) rules besides NDF that can be the sole rule. LPWF, LPOF,
+# SPTD, LPTD, LRMF and STPT score only machine destinations, so alone they fail on
+# deliveries to the exit; EVR_D votes over NDF, LPWF, LPOF and LDCL.
+DELIVERY = ("LDCL", "EVR_D")
 POLICIES = {
     "rule-combined": "rule-combined",
     "rule-normal": "rule",
@@ -113,7 +117,10 @@ def scenario(k, agvs=10):
 
 def write_yaml(path, data, comment=""):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(comment + yaml.safe_dump(data, sort_keys=False))
+    text = comment + yaml.safe_dump(data, sort_keys=False)
+    # Leave unchanged files untouched so regeneration is safe during a run.
+    if not path.exists() or path.read_text() != text:
+        path.write_text(text)
 
 
 def experiment(step, entry, *, scene, algorithm, condition, matrix, seeds):
@@ -165,7 +172,7 @@ def due_axis(scale=None):
     return {"scenario.jobs.due_dates.mixture": [mixture]}
 
 
-def fixed_rules(sequencing, pickup):
+def fixed_rules(sequencing, pickup, delivery="NDF"):
     """The random rule policy restricted to one rule per decision is deterministic."""
     source = ROOT / "configs/algorithms/v3/small/base-random.yaml"
     data = yaml.safe_load(source.read_text())
@@ -174,6 +181,7 @@ def fixed_rules(sequencing, pickup):
         actions["rules"][key] = rules[:1]
     actions["rules"]["machine.process"] = [f"v2_{sequencing}"]
     actions["rules"]["dispatcher.pickup"] = [f"v2_{pickup}"]
+    actions["rules"]["dispatcher.delivery"] = [f"v2_{delivery}"]
     active = {rule for rules in actions["rules"].values() for rule in rules}
     actions["custom_rules"] = {
         rule: spec for rule, spec in actions["custom_rules"].items() if rule in active
@@ -303,6 +311,30 @@ def build():
                 algorithm=f"v4/small/{name}",
                 condition=condition,
                 matrix={**axes, **normal_only},
+                seeds=50,
+            )
+    # 1d-routing: the fixed rules above deliver to the nearest eligible machine
+    # (NDF) and collapse when operations have many eligible machines. Sweep the
+    # delivery rule with the best sequencing and pickup rules of the map held fixed.
+    for delivery in DELIVERY:
+        name = f"route-{delivery.lower().replace('_', '-')}"
+        write_yaml(
+            ROOT / f"configs/algorithms/v4/small/{name}.yaml",
+            fixed_rules("CR", "NPF", delivery),
+        )
+        for k, condition in product(GROUPS, ("normal", "low", "medium")):
+            experiment(
+                "1d-routing",
+                f"k{k}-{condition}/{name}",
+                scene=scenes[k],
+                algorithm=f"v4/small/{name}",
+                condition=condition,
+                matrix={
+                    **arrival_axis(condition),
+                    **capacity_axes(CHOSEN["capacity"]),
+                    **due_axis(),
+                    **normal_only,
+                },
                 seeds=50,
             )
     # 1e: does the rule ranking survive doubling the order count?
