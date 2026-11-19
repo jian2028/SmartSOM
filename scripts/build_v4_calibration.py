@@ -46,6 +46,9 @@ REPAIR = {"scale": 60.0, "lower": 10.0, "upper": 180.0}
 
 # Initial AGV positions kept for the reduced fleets of step 1b.
 AGV_SUBSETS = {
+    3: (0, 4, 8),
+    4: (0, 2, 5, 9),
+    5: (0, 2, 4, 5, 9),
     6: (0, 2, 4, 5, 7, 8),
     8: (0, 2, 3, 4, 5, 7, 8, 9),
     10: tuple(range(10)),
@@ -230,7 +233,7 @@ def build():
     # 1b: is the binding resource the machines or the vehicles?
     for agvs in AGV_SUBSETS:
         experiment(
-            "1b-agvs",
+            "1b-agvs" if agvs >= 6 else "1b-agvs-small",
             f"agv{agvs:02d}",
             scene=fleets[agvs],
             algorithm=combined,
