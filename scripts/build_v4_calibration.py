@@ -265,7 +265,19 @@ def build():
             [{"quality_mode_id": "normal", "time_scale": "1", "error_rate": "0.018"}]
         ]
     }
-    for k, condition in product(GROUPS, ("normal", "low", "medium")):
+    # The fleet is far from binding at 10 AGVs (step 1b), so the same map is also
+    # authored for a 4-AGV fleet; which fleet the paper uses is still open.
+    maps = {"1d-map": scenes}
+    if CHOSEN["agvs"] != 4:
+        maps["1d-map-agv4"] = {}
+        for k in GROUPS:
+            maps["1d-map-agv4"][k], data = scenario(k, 4)
+            write_yaml(
+                ROOT / f"configs/scenarios/v4/small-{maps['1d-map-agv4'][k]}.yaml", data
+            )
+    for (step, scenes_), k, condition in product(
+        maps.items(), GROUPS, ("normal", "low", "medium")
+    ):
         cell = f"k{k}-{condition}"
         axes = {
             **arrival_axis(condition),
@@ -274,9 +286,9 @@ def build():
         }
         for entry, algorithm in POLICIES.items():
             experiment(
-                "1d-map",
+                step,
                 f"{cell}/{entry}",
-                scene=scenes[k],
+                scene=scenes_[k],
                 algorithm=f"v3/small/{algorithm}",
                 condition=condition,
                 matrix=axes,
@@ -285,9 +297,9 @@ def build():
         for sequencing, pickup in product(SEQUENCING, PICKUP):
             name = f"fixed-{sequencing.lower()}-{pickup.lower()}"
             experiment(
-                "1d-map",
+                step,
                 f"{cell}/{name}",
-                scene=scenes[k],
+                scene=scenes_[k],
                 algorithm=f"v4/small/{name}",
                 condition=condition,
                 matrix={**axes, **normal_only},
