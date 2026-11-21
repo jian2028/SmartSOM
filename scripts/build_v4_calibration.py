@@ -96,7 +96,61 @@ def interval(rho, condition, machines=8):
     return round(MEAN_ORDER_WORK / (machines * AVAILABILITY[condition] * rho), 2)
 
 
-def scenario(k, agvs=10, ports=3):
+def _layouts():
+    """Blocked cells that turn the open aisle grid into narrower aisles.
+
+    The base floor has 2-wide vertical aisles at x = 1-2, 6-7 and 11-12 and
+    cross aisles at rows 0, 2-3, 5-6, 8-9 and 11 (the first and last 1 wide).
+    comb leaves one 1-wide cross aisle above each machine row. lanes also
+    narrows the vertical aisles to one cell, keeping the port cells and the
+    cells that join the central lane to the right-hand cross aisles.
+    """
+    interior = (3, 4, 5, 8, 9, 10)
+    comb = {(x, y) for x in interior for y in (2, 5, 8, 11)}
+    lanes = comb | {(x, y) for x in (1, 12) for y in range(1, 11)}
+    lanes |= {(7, y) for y in (2, 5, 8, 11)}
+    return {"open": set(), "comb": comb, "lanes": lanes}
+
+
+LAYOUTS = _layouts()
+
+
+def check_layout(name, factory):
+    """Fail early if a layout cuts the floor or leaves a buffer without a port."""
+    width, height = factory["grid"]["width"], factory["grid"]["height"]
+    solid = {(c["x"], c["y"]) for c in factory["grid"]["blocked_cells"]}
+    for buffer in factory["buffers"]:
+        f = buffer["footprint"]
+        solid |= {
+            (f["x"] + i, f["y"] + j)
+            for i in range(f["width"])
+            for j in range(f["height"])
+        }
+    solid |= {
+        (m["position"]["x"], m["position"]["y"]) for m in factory["machines"]["items"]
+    }
+    free = {(x, y) for x in range(width) for y in range(height)} - solid
+    start = next(iter(free))
+    seen, stack = {start}, [start]
+    while stack:
+        x, y = stack.pop()
+        for cell in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if cell in free and cell not in seen:
+                seen.add(cell)
+                stack.append(cell)
+    if seen != free:
+        raise ValueError(f"layout {name} disconnects the floor")
+    served = {p["bindings"][0]["target"]["buffer_id"] for p in factory["ports"]}
+    missing = {b["buffer_id"] for b in factory["buffers"]} - served
+    if missing:
+        raise ValueError(f"layout {name} leaves no port for {sorted(missing)}")
+    for item in factory["agvs"]["items"]:
+        if (item["position"]["x"], item["position"]["y"]) not in free:
+            raise ValueError(f"layout {name} blocks the start of {item['id']}")
+    return len(free)
+
+
+def scenario(k, agvs=10, ports=3, layout="open"):
     data = yaml.safe_load((ROOT / "configs/scenarios/v3/small.yaml").read_text())
     jobs, factory = data["jobs"], data["factory"]
     jobs["orders"] = dict(ORDERS)
@@ -104,6 +158,7 @@ def scenario(k, agvs=10, ports=3):
     jobs["processing"]["base_ticks"] = dict.fromkeys(OPERATIONS, BASE_TICKS)
     name = f"k{k}" + ("" if agvs == 10 else f"-agv{agvs}")
     name += "" if ports == 3 else f"-p{ports}"
+    name += "" if layout == "open" else f"-{layout}"
     factory["factory_id"] = "v4_small_" + name.replace("-", "_")
     factory["name"] = f"V4 small {name}"
     width = len(OPERATIONS) // k
@@ -128,6 +183,17 @@ def scenario(k, agvs=10, ports=3):
         ]
     elif ports != 3:
         raise ValueError("ports per machine buffer must be 1 or 3")
+    blocked = LAYOUTS[layout]
+    if blocked:
+        factory["grid"]["blocked_cells"] = [
+            {"x": x, "y": y} for x, y in sorted(blocked)
+        ]
+        factory["ports"] = [
+            port
+            for port in factory["ports"]
+            if (port["cell"]["x"], port["cell"]["y"]) not in blocked
+        ]
+        check_layout(name, factory)
     return name, data
 
 
@@ -521,6 +587,28 @@ def build():
                 matrix={**axes, **normal_only},
                 seeds=50,
             )
+    # 1k: does narrowing the aisles make traffic matter? Layout x fleet x access
+    # points per buffer at the reference work length, 30 worlds for screening.
+    for (k, condition), layout, agvs, ports in product(
+        ((4, "low"), (8, "medium")), LAYOUTS, (4, 6, 8, 10), (3, 1)
+    ):
+        scene, data = scenario(k, agvs, ports=ports, layout=layout)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1k-layout",
+            f"k{k}-{condition}/{layout}-agv{agvs:02d}-p{ports}",
+            scene=scene,
+            algorithm="v3/small/rule-combined",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **claim,
+            },
+            seeds=30,
+        )
     # 1e: does the rule ranking survive doubling the order count?
     for orders, entry in product(
         (100, 200), ("rule-combined", "rule-normal", "random")

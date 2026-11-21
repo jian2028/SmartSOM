@@ -76,6 +76,7 @@ Each step feeds the next. After reading a step's results, set the chosen value i
 | `1h-due` | due-date scale 1.0-1.8 at the reference point | combined, normal | 50 | 10 | `POINT.due_scale` |
 | `1i-map` | the map at the reference point | 5 policies + 14 fixed rules | 50 | 228 | map levels, headroom |
 | `1j-map` | `1i-map` with the mover option `claim_resting_ports` | 5 policies + 14 fixed rules | 50 | 228 | reference results |
+| `1k-layout` | aisle layout open / comb / lanes x 4-10 AGVs x access points | combined Rule | 30 | 48 | whether traffic matters |
 
 `1a-due` was added because load alone did not move on-time delivery into the
 60-80% target band. `CHOSEN` is `rho` 0.85, due-date scale 1.5, capacity 4 and
@@ -96,6 +97,12 @@ while loaded vehicles waited for them. The mover option `claim_resting_ports`
 it on through a matrix axis. It does not make one access point per buffer
 workable: there the remaining failures are head-on conflicts between vehicles
 that both have tasks.
+
+Step 1k narrows the aisles with blocked cells. The base floor is already a grid of
+aisles, mostly two cells wide. `comb` leaves one single-cell cross aisle above each
+machine row (two access points per machine buffer remain); `lanes` also makes the
+vertical aisles one cell wide. `lanes` and every one-access-point variant fail to
+drain under the current traffic rule; `comb` drains in the middle cell.
 
 In `1a-load` the five loads are one matrix axis; tasks `--0001` to `--0005` follow
 the order above. Every other scientific deviation from the scenario file is a
