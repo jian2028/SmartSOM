@@ -77,6 +77,8 @@ Each step feeds the next. After reading a step's results, set the chosen value i
 | `1i-map` | the map at the reference point | 5 policies + 14 fixed rules | 50 | 228 | map levels, headroom |
 | `1j-map` | `1i-map` with the mover option `claim_resting_ports` | 5 policies + 14 fixed rules | 50 | 228 | reference results |
 | `1k-layout` | aisle layout open / comb / lanes x 4-10 AGVs x access points | combined Rule | 30 | 48 | whether traffic matters |
+| `1l-access` | open / comb in every cell at 6 and 8 AGVs; 2 access points per machine buffer; 1, 3 or 4 entry and exit ports | combined Rule | 30 | 62 | which layout settings matter |
+| `1m-lookahead` | the `1l-access` worlds | lookahead Rule | 30 | 62 | whether shop locking is a dispatch-rule effect |
 
 `1a-due` was added because load alone did not move on-time delivery into the
 60-80% target band. `CHOSEN` is `rho` 0.85, due-date scale 1.5, capacity 4 and
@@ -95,14 +97,48 @@ About 1% of 10-AGV worlds ended with idle vehicles resting on both exit ports
 while loaded vehicles waited for them. The mover option `claim_resting_ports`
 (off by default, see `docs/algorithm-components.md`) removes that; step 1j turns
 it on through a matrix axis. It does not make one access point per buffer
-workable: there the remaining failures are head-on conflicts between vehicles
-that both have tasks.
+workable: in replays of step 1k worlds the remaining failures are standoffs at the
+port between vehicles that both have tasks.
 
 Step 1k narrows the aisles with blocked cells. The base floor is already a grid of
 aisles, mostly two cells wide. `comb` leaves one single-cell cross aisle above each
 machine row (two access points per machine buffer remain); `lanes` also makes the
 vertical aisles one cell wide. `lanes` and every one-access-point variant fail to
 drain under the current traffic rule; `comb` drains in the middle cell.
+
+Step 1l varies what a vehicle can reach. `p2` keeps two access points per machine
+buffer (above it and on its outer side, the pair `comb` leaves). `io1`, `io3` and
+`io4` replace the two corner entry ports and the two corner exit ports with one
+mid-height port per side, the corners plus one, or the corners plus two; the exit
+column mirrors the entry column under a half turn of the floor, because twelve rows
+have no middle row. The combined Rule then leaves many worlds undrained: 222 in the
+cells with one machine per operation and 36 in the cells with two, 33 of those with
+one entry and one exit port. All 258 end with every vehicle loaded. In 210 of them
+no vehicle has a destination and at least one machine is blocked behind a full
+output buffer. The final state is consistent with loads for stations that cannot
+take them (one full input buffer in 128 worlds, two or more in 63, a machine that is
+down in the other 19) while no vehicle is left to empty an output buffer. In
+the other 48, 43 of them with one entry and one exit port, vehicles have a
+destination and do not reach it. Costs of a task are means over its drained worlds,
+so tasks with different undrained worlds are compared on the worlds both drained.
+
+With one access point per buffer (steps 1g and 1k) replays show a different cause:
+a vehicle that has finished at the port only tries its shortest exit cell, where the
+next vehicle is waiting to enter. In `lanes`, vehicles meet head-on in a one-cell
+aisle.
+
+Step 1m reruns the 1l worlds with `configs/algorithms/v4/small/rule-lookahead.yaml`.
+The lookahead Rule differs from the combined Rule in two decisions and one protocol
+setting. An empty vehicle prefers a source holding a job that some machine could
+take now, still goes ahead to a source with nothing ready, and waits (the setting
+`allow_empty_wait`, off for the combined Rule) instead of going to a source whose
+ready jobs all have nowhere to go. A source that is loading a vehicle hands over
+such a job last. A job has somewhere to go when it is finished or when a machine
+that is up and can do its next operation has station quota left after the loads
+that ride on a vehicle without a destination or are being loaded; each of those
+counts against every machine that could take it. Nothing is reserved, so room seen
+at the decision can be gone when the vehicle arrives, and the step does not
+separate the effect of the two decisions. The combined Rule itself is unchanged.
 
 In `1a-load` the five loads are one matrix axis; tasks `--0001` to `--0005` follow
 the order above. Every other scientific deviation from the scenario file is a

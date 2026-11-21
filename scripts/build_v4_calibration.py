@@ -150,7 +150,7 @@ def check_layout(name, factory):
     return len(free)
 
 
-def scenario(k, agvs=10, ports=3, layout="open"):
+def scenario(k, agvs=10, ports=3, layout="open", io=2):
     data = yaml.safe_load((ROOT / "configs/scenarios/v3/small.yaml").read_text())
     jobs, factory = data["jobs"], data["factory"]
     jobs["orders"] = dict(ORDERS)
@@ -159,6 +159,7 @@ def scenario(k, agvs=10, ports=3, layout="open"):
     name = f"k{k}" + ("" if agvs == 10 else f"-agv{agvs}")
     name += "" if ports == 3 else f"-p{ports}"
     name += "" if layout == "open" else f"-{layout}"
+    name += "" if io == 2 else f"-io{io}"
     factory["factory_id"] = "v4_small_" + name.replace("-", "_")
     factory["name"] = f"V4 small {name}"
     width = len(OPERATIONS) // k
@@ -181,8 +182,48 @@ def scenario(k, agvs=10, ports=3, layout="open"):
             if port["port_id"].startswith(("input", "output"))
             or port["port_id"].endswith("_side")
         ]
+    elif ports == 2:
+        # Above the buffer and on its outer side: the pair the comb layout leaves.
+        factory["ports"] = [
+            port for port in factory["ports"] if not port["port_id"].endswith("_down")
+        ]
     elif ports != 3:
-        raise ValueError("ports per machine buffer must be 1 or 3")
+        raise ValueError("ports per machine buffer must be 1, 2 or 3")
+    if io != 2:
+        # Entry and exit ports along the two side aisles instead of the two corners
+        # of each: one mid-height port per side, or the corners plus one or two
+        # more. The floor has no middle row, so the odd counts cannot be mirrored
+        # top to bottom; the exit column mirrors the entry column under a half
+        # turn of the floor. The rows assume the 14 x 12 reference floor.
+        rows = {1: (5,), 3: (0, 5, 11), 4: (0, 4, 7, 11)}[io]
+        taken = {
+            (port["cell"]["x"], port["cell"]["y"])
+            for port in factory["ports"]
+            if not port["port_id"].startswith(("input", "output"))
+        }
+        rebuilt = []
+        for buffer, x, ys in (
+            ("input", 1, rows),
+            ("output", 12, tuple(11 - y for y in reversed(rows))),
+        ):
+            template = next(
+                port for port in factory["ports"] if port["port_id"] == f"{buffer}_0"
+            )
+            for index, y in enumerate(ys):
+                if (x, y) in taken:
+                    raise ValueError(f"{buffer} port at {(x, y)} is already a port")
+                port = yaml.safe_load(yaml.safe_dump(template))
+                port.update(
+                    port_id=f"{buffer}_{index}",
+                    name=f"{buffer}_{index}",
+                    cell={"x": x, "y": y},
+                )
+                rebuilt.append(port)
+        factory["ports"] = rebuilt + [
+            port
+            for port in factory["ports"]
+            if not port["port_id"].startswith(("input", "output"))
+        ]
     blocked = LAYOUTS[layout]
     if blocked:
         factory["grid"]["blocked_cells"] = [
@@ -309,6 +350,21 @@ def fixed_rules(sequencing, pickup, delivery="NDF"):
     return data
 
 
+def lookahead_rule():
+    """The combined Rule with the downstream check; it may wait instead of loading."""
+    source = ROOT / "configs/algorithms/v3/small/rule-combined.yaml"
+    data = yaml.safe_load(source.read_text())
+    policy = data["production"]["policies"]["rule"]
+    policy["observation"]["target"] = (
+        "smartsom.observations.rule_lookahead.create_observation"
+    )
+    policy["implementation"]["target"] = (
+        "smartsom.policies.rule_lookahead.create_policy"
+    )
+    data["decision_protocol"]["dispatcher"]["pickup"]["allow_empty_wait"] = True
+    return data
+
+
 def build():
     scenes = {}
     for k in GROUPS:
@@ -327,6 +383,9 @@ def build():
             fixed_rules(sequencing, pickup),
         )
 
+    write_yaml(
+        ROOT / "configs/algorithms/v4/small/rule-lookahead.yaml", lookahead_rule()
+    )
     combined = "v3/small/rule-combined"
     # 1a: load sweep in the middle cell; the five loads are one matrix axis.
     experiment(
@@ -599,6 +658,59 @@ def build():
             f"k{k}-{condition}/{layout}-agv{agvs:02d}-p{ports}",
             scene=scene,
             algorithm="v3/small/rule-combined",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **claim,
+            },
+            seeds=30,
+        )
+    # 1l: can single-cell cross aisles carry the whole map, and do the number of
+    # access points per machine buffer and of entry/exit ports matter? Combined
+    # rule, 30 worlds. (a) open against comb in every cell at 6 and 8 vehicles;
+    # (b) two access points per machine buffer on the open floor; (c) one, three or
+    # four entry and exit ports on both floors. (b) and (c) use the middle and the
+    # hardest cell at the reference fleet.
+    variants = [
+        (k, condition, layout, agvs, 3, 2)
+        for (k, condition), layout, agvs in product(
+            product(GROUPS, ("normal", "low", "medium")), ("open", "comb"), (6, 8)
+        )
+    ]
+    for k, condition in ((4, "low"), (8, "medium")):
+        variants.append((k, condition, "open", POINT["agvs"], 2, 2))
+        variants += [
+            (k, condition, layout, POINT["agvs"], 3, io)
+            for layout, io in product(("open", "comb"), (1, 3, 4))
+        ]
+    for k, condition, layout, agvs, ports, io in variants:
+        scene, data = scenario(k, agvs, ports=ports, layout=layout, io=io)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1l-access",
+            f"k{k}-{condition}/{layout}-agv{agvs:02d}-p{ports}-io{io}",
+            scene=scene,
+            algorithm="v3/small/rule-combined",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **claim,
+            },
+            seeds=30,
+        )
+        # 1m: the same worlds under the Rule that does not load a job with nowhere
+        # to go. 1l's failures in the hardest cells end with every vehicle loaded.
+        experiment(
+            "1m-lookahead",
+            f"k{k}-{condition}/{layout}-agv{agvs:02d}-p{ports}-io{io}",
+            scene=scene,
+            algorithm="v4/small/rule-lookahead",
             condition=condition,
             matrix={
                 **timescale_axes(

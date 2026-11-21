@@ -21,6 +21,7 @@
         "tests/test_package_import.py",
         "tests/unit/test_algorithm_components.py",
         "tests/unit/test_rule_combined.py",
+        "tests/unit/test_rule_lookahead.py",
         "tests/unit/test_base_reservations.py",
         "tests/unit/test_batch_append_ownership.py",
         "tests/unit/test_batch_cleanup.py",
