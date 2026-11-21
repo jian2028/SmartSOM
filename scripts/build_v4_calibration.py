@@ -103,13 +103,25 @@ def _layouts():
     cross aisles at rows 0, 2-3, 5-6, 8-9 and 11 (the first and last 1 wide).
     comb leaves one 1-wide cross aisle above each machine row. lanes also
     narrows the vertical aisles to one cell, keeping the port cells and the
-    cells that join the central lane to the right-hand cross aisles.
+    cells that join the central lane to the right-hand cross aisles. That leaves
+    the corner entry and exit ports and one bottom cell as dead ends. loop is a
+    lattice of one-cell lanes with no dead end: three vertical lanes (beside the
+    entry strip, between the machine columns, beside the exit strip) and the
+    cross lanes above each machine row and along the bottom.
     """
     interior = (3, 4, 5, 8, 9, 10)
     comb = {(x, y) for x in interior for y in (2, 5, 8, 11)}
     lanes = comb | {(x, y) for x in (1, 12) for y in range(1, 11)}
     lanes |= {(7, y) for y in (2, 5, 8, 11)}
-    return {"open": set(), "comb": comb, "lanes": lanes}
+    loop = {
+        (x, y)
+        for x in range(1, 13)
+        for y in range(12)
+        if x not in (1, 6, 12)
+        and y not in (0, 3, 6, 9, 11)
+        and not (x in interior and y in (1, 4, 7, 10))
+    }
+    return {"open": set(), "comb": comb, "lanes": lanes, "loop": loop}
 
 
 LAYOUTS = _layouts()
@@ -649,7 +661,7 @@ def build():
     # 1k: does narrowing the aisles make traffic matter? Layout x fleet x access
     # points per buffer at the reference work length, 30 worlds for screening.
     for (k, condition), layout, agvs, ports in product(
-        ((4, "low"), (8, "medium")), LAYOUTS, (4, 6, 8, 10), (3, 1)
+        ((4, "low"), (8, "medium")), ("open", "comb", "lanes"), (4, 6, 8, 10), (3, 1)
     ):
         scene, data = scenario(k, agvs, ports=ports, layout=layout)
         write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
@@ -718,6 +730,54 @@ def build():
                 ),
                 **capacity_axes(CHOSEN["capacity"]),
                 **claim,
+            },
+            seeds=30,
+        )
+    # 1n: the published one-step traffic rule PIBT against the shared rule, under
+    # the lookahead Rule at the reference fleet. (a) every cell on the open and the
+    # comb floor; (b) in the middle and the hardest cell, the settings the shared
+    # rule cannot drain: one access point per machine buffer, single-cell aisles
+    # everywhere (lanes, which has dead ends, and loop, which has none), one entry
+    # and one exit port, and two access points for contrast.
+    # The shared-rule arms of (a), of one entry and exit port and of two access
+    # points are step 1m.
+    pibt = {
+        "algorithm.traffic.mover.target": ["smartsom.traffic.pibt_mover.create_mover"]
+    }
+    arms = [
+        (k, condition, layout, 3, 2, "pibt")
+        for (k, condition), layout in product(
+            product(GROUPS, ("normal", "low", "medium")), ("open", "comb")
+        )
+    ]
+    for k, condition in ((4, "low"), (8, "medium")):
+        for layout, ports in (
+            ("open", 1),
+            ("comb", 1),
+            ("lanes", 3),
+            ("lanes", 1),
+            ("loop", 3),
+        ):
+            arms += [(k, condition, layout, ports, 2, m) for m in ("rule", "pibt")]
+        arms += [
+            (k, condition, layout, ports, io, "pibt")
+            for layout, ports, io in (("open", 3, 1), ("comb", 3, 1), ("open", 2, 2))
+        ]
+    for k, condition, layout, ports, io, mover in arms:
+        scene, data = scenario(k, POINT["agvs"], ports=ports, layout=layout, io=io)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1n-pibt",
+            f"k{k}-{condition}/{layout}-agv{POINT['agvs']:02d}-p{ports}-io{io}-{mover}",
+            scene=scene,
+            algorithm="v4/small/rule-lookahead",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **(pibt if mover == "pibt" else claim),
             },
             seeds=30,
         )

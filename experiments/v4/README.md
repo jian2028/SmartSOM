@@ -79,6 +79,7 @@ Each step feeds the next. After reading a step's results, set the chosen value i
 | `1k-layout` | aisle layout open / comb / lanes x 4-10 AGVs x access points | combined Rule | 30 | 48 | whether traffic matters |
 | `1l-access` | open / comb in every cell at 6 and 8 AGVs; 2 access points per machine buffer; 1, 3 or 4 entry and exit ports | combined Rule | 30 | 62 | which layout settings matter |
 | `1m-lookahead` | the `1l-access` worlds | lookahead Rule | 30 | 62 | whether shop locking is a dispatch-rule effect |
+| `1n-pibt` | traffic rule shared / PIBT; open and comb in every cell; one access point, single-lane floors, one entry and exit port | lookahead Rule | 30 | 50 | whether a standard traffic rule removes the traffic failures |
 
 `1a-due` was added because load alone did not move on-time delivery into the
 60-80% target band. `CHOSEN` is `rho` 0.85, due-date scale 1.5, capacity 4 and
@@ -113,13 +114,13 @@ mid-height port per side, the corners plus one, or the corners plus two; the exi
 column mirrors the entry column under a half turn of the floor, because twelve rows
 have no middle row. The combined Rule then leaves many worlds undrained: 222 in the
 cells with one machine per operation and 36 in the cells with two, 33 of those with
-one entry and one exit port. All 258 end with every vehicle loaded. In 210 of them
-no vehicle has a destination and at least one machine is blocked behind a full
-output buffer. The final state is consistent with loads for stations that cannot
-take them (one full input buffer in 128 worlds, two or more in 63, a machine that is
-down in the other 19) while no vehicle is left to empty an output buffer. In
-the other 48, 43 of them with one entry and one exit port, vehicles have a
-destination and do not reach it. Costs of a task are means over its drained worlds,
+one entry and one exit port. In 210 of the 258 every vehicle is loaded, none has a
+destination and at least one machine is blocked behind a full output buffer. The
+final state is consistent with loads for stations that cannot take them (one full
+input buffer in 128 worlds, two or more in 63, a machine that is down in the other
+19) while no vehicle is left to empty an output buffer. In the other 48 vehicles
+have a destination and do not reach it; 43 of these have one entry and one exit
+port and some empty vehicles. Costs of a task are means over its drained worlds,
 so tasks with different undrained worlds are compared on the worlds both drained.
 
 With one access point per buffer (steps 1g and 1k) replays show a different cause:
@@ -139,6 +140,45 @@ that ride on a vehicle without a destination or are being loaded; each of those
 counts against every machine that could take it. Nothing is reserved, so room seen
 at the decision can be gone when the vehicle arrives, and the step does not
 separate the effect of the two decisions. The combined Rule itself is unchanged.
+
+Step 1n replaces the shared traffic rule by PIBT
+(`smartsom.traffic.pibt_mover.create_mover`, see `docs/algorithm-components.md`)
+through the matrix axis `algorithm.traffic.mover.target`, under the lookahead Rule
+with 6 AGVs. Entries end in `-pibt` or `-rule`; the shared-rule arm of an entry
+without a `-rule` task here is the same entry of step 1m. `lanes` has five dead-end
+cells, among them the four corner entry and exit ports. `loop` is a lattice of
+one-cell lanes without a dead end: vertical lanes beside the entry strip, between
+the machine columns and beside the exit strip, and cross lanes above each machine
+row and along the bottom; a machine buffer keeps the one to three access points
+that lie on a lane. Undrained worlds out of 30, shared rule against PIBT:
+
+| Setting | middle cell | hardest cell |
+| --- | ---: | ---: |
+| one access point per machine buffer, open | 6 / 0 | 21 / 5 |
+| one access point per machine buffer, comb | 18 / 0 | 26 / 5 |
+| one entry and one exit port, open | 9 / 0 | 15 / 0 |
+| one entry and one exit port, comb | 18 / 0 | 17 / 2 |
+| `loop` | 30 / 0 | 25 / 0 |
+| `lanes`, three or one access point | 30 / 30 | 30 / 30 |
+
+In the 24 open and comb tasks with three access points and two entry and exit ports
+the shared rule leaves 2 worlds undrained and PIBT none. On the worlds both drained
+the paired mean cost difference is negative in all 24 tasks (0.1 to 30.5 lower),
+but it exceeds two standard errors in only 5 of them and the medians run from 9.5
+lower to 0.9 higher: at 30 worlds per task this shows no cost penalty, not a cost
+advantage. The 13 worlds PIBT leaves undrained outside `lanes` (the table's 12, and
+one with two access points per buffer in the hardest cell) all end with no vehicle
+holding a destination and a machine blocked behind a full output buffer; in 8 every
+vehicle is loaded, in 5 one to four vehicles are empty. On `lanes` every vehicle
+with a destination is ready (in 102 of the 120 worlds that is every vehicle) and
+the mover only waits: a vehicle on a dead-end port and the vehicle that wants the
+port would have to swap cells.
+
+The two arms differ in more than the planning step. PIBT's arm also changes the
+priority order and the goal of a vehicle whose port is occupied, and the shared
+arm sets `claim_resting_ports`. No arm separates these parts, so the result is for
+the PIBT rule as adapted in `src/smartsom/traffic/pibt_mover.py`. These are
+development screening runs on one branch.
 
 In `1a-load` the five loads are one matrix axis; tasks `--0001` to `--0005` follow
 the order above. Every other scientific deviation from the scenario file is a

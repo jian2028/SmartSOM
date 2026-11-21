@@ -72,6 +72,26 @@ and Random references, must use the same setting, and drain limits or budgets
 calibrated under one setting must not be reused under the other. The setting is
 part of the algorithm's scientific identity, so runs record which one they used.
 
+`smartsom.traffic.pibt_mover.create_mover` selects PIBT instead (Okumura, Machida,
+Defago and Tamura, Artificial Intelligence 310, 2022); it takes no parameters.
+PIBT plans one step at a time: vehicles decide in priority order, a vehicle asks
+for the neighbouring cell nearest its goal, a vehicle standing there must step
+aside first, and when it cannot the asker tries its next cell. Priority grows by
+one each step a vehicle is away from its goal and falls back when it stands on it;
+rush cargo, then the earlier due date, only break ties. A vehicle whose destination
+can serve it heads for a port of that destination even when another vehicle
+stands on the port; the shared mover does that only with `claim_resting_ports`,
+and then only for a port whose occupant is resting. A vehicle already on such a
+port keeps it, and the others prefer a port no such vehicle has chosen, so
+several can share a goal. Every other vehicle stays where it is or leaves a port
+cell, and yields to the first group. A vehicle in service does not move. Ties
+are broken without random numbers. The published guarantee, that every agent
+reaches its goal when each pair of adjacent cells lies on a cycle, is for fixed
+goals; here goals are chosen again every step, so it is not claimed for the
+simulator. A floor with dead-end port cells is outside that condition, and PIBT
+does not drain it either.
+As with `claim_resting_ports`, every arm of one comparison must use the same mover.
+
 Changing `pre.accept.allow_stop` or `post.accept.allow_stop` creates an action-space
 ablation, not a new learner file. STOP ends the current acceptance loop. It does
 not delay service by a tick. No legal candidate means natural waiting regardless
