@@ -486,6 +486,41 @@ def build():
                 matrix={**axes, **normal_only},
                 seeds=50,
             )
+    # 1j: the reference map again with the mover option that lets a ready vehicle
+    # claim a port on which another vehicle is only resting. It removes the worlds
+    # that ended with idle vehicles on both exit ports and changes the physical
+    # trace of almost every other world, so it supersedes 1i rather than extends it.
+    claim = {"algorithm.traffic.mover.params.claim_resting_ports": [True]}
+    for k, condition in product(GROUPS, ("normal", "low", "medium")):
+        scene = f"k{k}-agv{POINT['agvs']}"
+        axes = {
+            **timescale_axes(POINT["work"], condition, due_scale=POINT["due_scale"]),
+            **capacity_axes(CHOSEN["capacity"]),
+            **claim,
+        }
+        for entry, name in POLICIES.items():
+            experiment(
+                "1j-map",
+                f"k{k}-{condition}/{entry}",
+                scene=scene,
+                algorithm=f"v3/small/{name}",
+                condition=condition,
+                matrix=axes,
+                seeds=50,
+            )
+        for name in [
+            f"fixed-{sequencing.lower()}-{pickup.lower()}"
+            for sequencing, pickup in product(SEQUENCING, PICKUP)
+        ] + [f"route-{delivery.lower().replace('_', '-')}" for delivery in DELIVERY]:
+            experiment(
+                "1j-map",
+                f"k{k}-{condition}/{name}",
+                scene=scene,
+                algorithm=f"v4/small/{name}",
+                condition=condition,
+                matrix={**axes, **normal_only},
+                seeds=50,
+            )
     # 1e: does the rule ranking survive doubling the order count?
     for orders, entry in product(
         (100, 200), ("rule-combined", "rule-normal", "random")
