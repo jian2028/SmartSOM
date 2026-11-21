@@ -71,11 +71,23 @@ Each step feeds the next. After reading a step's results, set the chosen value i
 | `1d-map-agv4` | the same map with 4 AGVs | 5 policies + 12 fixed rules | 50 | 204 | fleet size |
 | `1d-routing` | delivery rule LDCL / EVR_D on the map | CR sequencing, NPF pickup | 50 | 24 | fixed-rule routing |
 | `1e-orders` | 100 vs 200 orders | combined, normal, random | 20 | 6 | order count |
+| `1f-transport` | work 40 / 20 / 10 x 3-10 AGVs, middle and hard cell | combined, normal | 50 | 72 | reference point |
+| `1g-access` | capacity 2 / 8 and one access point per machine buffer | combined, normal | 50 | 24 | layout checks |
+| `1h-due` | due-date scale 1.0-1.8 at the reference point | combined, normal | 50 | 10 | `POINT.due_scale` |
+| `1i-map` | the map at the reference point | 5 policies + 14 fixed rules | 50 | 228 | map levels, headroom |
 
 `1a-due` was added because load alone did not move on-time delivery into the
 60-80% target band. `CHOSEN` is `rho` 0.85, due-date scale 1.5, capacity 4 and
 10 AGVs. The fleet size is still open: step 1b showed the fleet is far from
 binding, so the map is authored for both 10 and 4 AGVs.
+
+Step 1f moved the reference point: `POINT` is work 20 (half of V4's base work),
+6 AGVs and due-date scale 1.5. Steps 1a-1g keep the values they were run with;
+steps 1h and 1i use `POINT`. When work is shortened, the arrival interval, fault
+intervals and repair times shrink by the same factor, so load, availability and
+breakdowns per order are unchanged and only the transport share grows. Buffer
+capacity stays 4 and every machine buffer keeps three access points: with one
+access point most worlds fail to drain under the current traffic rule (step 1g).
 
 In `1a-load` the five loads are one matrix axis; tasks `--0001` to `--0005` follow
 the order above. Every other scientific deviation from the scenario file is a

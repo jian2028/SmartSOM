@@ -21,6 +21,9 @@ CHOSEN = {
     "capacity": 4,  # step 1c
     "due_scale": 1.5,  # step 1a-due; multiplies both due-date multiplier ranges
 }
+# Reference point after step 1f: shorter work and a smaller fleet, so that machines
+# and vehicles both matter. Steps 1a-1g keep the values they were run with.
+POINT = {"work": 20, "agvs": 6, "due_scale": 1.5}  # due_scale: step 1h
 DUE_MIXTURE = ((0.2, 1.5, 2.5), (0.8, 2.0, 3.0))  # V3: (probability, low, high)
 
 BASE_TICKS = 40.0
@@ -29,6 +32,7 @@ ORDERS = {"total": 100, "initial": 8}
 # the base and rounded up to whole ticks, which adds half a tick on average.
 MEAN_ORDER_WORK = 4.5 * (BASE_TICKS + 0.5)
 DRAIN_TICKS = 5000  # generous calibration horizon, not a calibrated deadline
+TRIP_TICKS = 10.0  # nominal loaded trip used only to scale due dates in step 1f
 
 # Machine-type group of machine_00..machine_07 for K equal-sized capability types.
 # The grid is two columns by four rows; groups are interleaved so that no type is
@@ -92,13 +96,14 @@ def interval(rho, condition, machines=8):
     return round(MEAN_ORDER_WORK / (machines * AVAILABILITY[condition] * rho), 2)
 
 
-def scenario(k, agvs=10):
+def scenario(k, agvs=10, ports=3):
     data = yaml.safe_load((ROOT / "configs/scenarios/v3/small.yaml").read_text())
     jobs, factory = data["jobs"], data["factory"]
     jobs["orders"] = dict(ORDERS)
     jobs["arrivals"]["mean_interval_ticks"] = interval(CHOSEN["rho"], "normal")
     jobs["processing"]["base_ticks"] = dict.fromkeys(OPERATIONS, BASE_TICKS)
     name = f"k{k}" + ("" if agvs == 10 else f"-agv{agvs}")
+    name += "" if ports == 3 else f"-p{ports}"
     factory["factory_id"] = "v4_small_" + name.replace("-", "_")
     factory["name"] = f"V4 small {name}"
     width = len(OPERATIONS) // k
@@ -112,6 +117,17 @@ def scenario(k, agvs=10):
     breakdown["repair"] = dict(REPAIR)
     items = factory["agvs"]["items"]
     factory["agvs"]["items"] = [items[i] for i in AGV_SUBSETS[agvs]]
+    if ports == 1:
+        # One access point per machine buffer, on the side away from the machine:
+        # drop-off upstream of the pre buffer, pickup downstream of the post buffer.
+        factory["ports"] = [
+            port
+            for port in factory["ports"]
+            if port["port_id"].startswith(("input", "output"))
+            or port["port_id"].endswith("_side")
+        ]
+    elif ports != 3:
+        raise ValueError("ports per machine buffer must be 1 or 3")
     return name, data
 
 
@@ -159,6 +175,44 @@ def arrival_axis(condition, rho=None):
             interval(value, condition) for value in values
         ]
     }
+
+
+def timescale_axes(base, condition, due_scale=None):
+    """Shorten every processing-side time by base / BASE_TICKS; travel is unchanged.
+
+    Work, the arrival interval, uptime and repair scale together, so load,
+    availability and breakdowns per order stay fixed and only the transport share
+    of an order grows. Due dates are multiples of work alone, so the multiplier is
+    raised to keep the allowance per step proportional to work plus one nominal
+    trip (TRIP_TICKS, a screening value rather than a calibrated one).
+    """
+    factor = base / BASE_TICKS
+    work = 4.5 * (base + 0.5)
+    due = (
+        CHOSEN["due_scale"] * (base + TRIP_TICKS) / (BASE_TICKS + TRIP_TICKS) / factor
+        if due_scale is None
+        else due_scale
+    )
+    prefix = "scenario.factory.machines.defaults.breakdown"
+    axes = {
+        "scenario.jobs.processing.base_ticks": [dict.fromkeys(OPERATIONS, float(base))],
+        "scenario.jobs.arrivals.mean_interval_ticks": [
+            round(work / (8 * AVAILABILITY[condition] * CHOSEN["rho"]), 2)
+        ],
+        **due_axis(round(due, 3)),
+    }
+    if factor != 1.0:
+        axes[f"{prefix}.repair"] = [
+            {key: round(value * factor, 2) for key, value in REPAIR.items()}
+        ]
+        if condition != "normal":
+            axes[f"{prefix}.intervals.{condition}"] = [
+                {
+                    key: round(value * factor, 2)
+                    for key, value in uptime(AVAILABILITY[condition]).items()
+                }
+            ]
+    return axes
 
 
 def due_axis(scale=None):
@@ -335,6 +389,101 @@ def build():
                     **due_axis(),
                     **normal_only,
                 },
+                seeds=50,
+            )
+    # 1f: transport share x fleet size. Shorter work at the same load doubles the
+    # traffic, so the two are swept together in the middle and the hardest cell.
+    for (k, condition), agvs in product(((4, "low"), (8, "medium")), AGV_SUBSETS):
+        scene, data = scenario(k, agvs)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        for base, entry in product((40, 20, 10), ("rule-combined", "rule-normal")):
+            experiment(
+                "1f-transport",
+                f"k{k}-{condition}/work{base}-agv{agvs:02d}-{entry}",
+                scene=scene,
+                algorithm=f"v3/small/{POLICIES[entry]}",
+                condition=condition,
+                matrix={
+                    **timescale_axes(base, condition),
+                    **capacity_axes(CHOSEN["capacity"]),
+                },
+                seeds=50,
+            )
+    # 1g: at the candidate point of step 1f (work 20), check the two layout
+    # parameters that are fixed rather than swept: buffer capacity and the number
+    # of access points per machine buffer. The 3-port, capacity-4 baseline is the
+    # matching 1f task.
+    for (k, condition), agvs in product(((4, "low"), (8, "medium")), (6, 8)):
+        scene, data = scenario(k, agvs, ports=1)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        variants = {
+            "cap2": (f"k{k}-agv{agvs}", 2),
+            "cap8": (f"k{k}-agv{agvs}", 8),
+            "port1": (scene, CHOSEN["capacity"]),
+        }
+        for (variant, (scene_, capacity)), entry in product(
+            variants.items(), ("rule-combined", "rule-normal")
+        ):
+            experiment(
+                "1g-access",
+                f"k{k}-{condition}/agv{agvs:02d}-{variant}-{entry}",
+                scene=scene_,
+                algorithm=f"v3/small/{POLICIES[entry]}",
+                condition=condition,
+                matrix={**timescale_axes(20, condition), **capacity_axes(capacity)},
+                seeds=50,
+            )
+    # 1h: step 1f moved the reference point to work 20 with 6 AGVs, where transport
+    # takes a larger share of an order. Recalibrate due-date tightness there.
+    point_scene, data = scenario(4, POINT["agvs"])
+    write_yaml(ROOT / f"configs/scenarios/v4/small-{point_scene}.yaml", data)
+    for scale, entry in product(
+        (1.0, 1.2, 1.4, 1.6, 1.8), ("rule-combined", "rule-normal")
+    ):
+        experiment(
+            "1h-due",
+            f"due{int(scale * 100):03d}-{entry}",
+            scene=point_scene,
+            algorithm=f"v3/small/{POLICIES[entry]}",
+            condition="low",
+            matrix={
+                **timescale_axes(POINT["work"], "low", due_scale=scale),
+                **capacity_axes(CHOSEN["capacity"]),
+            },
+            seeds=50,
+        )
+    # 1i: the 4 x 3 map again at the reference point, with the fixed rules of
+    # step 1d and the delivery rules of step 1d-routing in one panel.
+    for k, condition in product(GROUPS, ("normal", "low", "medium")):
+        scene, data = scenario(k, POINT["agvs"])
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        axes = {
+            **timescale_axes(POINT["work"], condition, due_scale=POINT["due_scale"]),
+            **capacity_axes(CHOSEN["capacity"]),
+        }
+        panel = {entry: f"v3/small/{name}" for entry, name in POLICIES.items()}
+        fixed = [
+            f"fixed-{sequencing.lower()}-{pickup.lower()}"
+            for sequencing, pickup in product(SEQUENCING, PICKUP)
+        ] + [f"route-{delivery.lower().replace('_', '-')}" for delivery in DELIVERY]
+        for entry, algorithm in panel.items():
+            experiment(
+                "1i-map",
+                f"k{k}-{condition}/{entry}",
+                scene=scene,
+                algorithm=algorithm,
+                condition=condition,
+                matrix=axes,
+                seeds=50,
+            )
+        for name in fixed:
+            experiment(
+                "1i-map",
+                f"k{k}-{condition}/{name}",
+                scene=scene,
+                algorithm=f"v4/small/{name}",
+                condition=condition,
+                matrix={**axes, **normal_only},
                 seeds=50,
             )
     # 1e: does the rule ranking survive doubling the order count?
