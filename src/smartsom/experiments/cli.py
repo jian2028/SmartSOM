@@ -273,6 +273,20 @@ def _parser():
         default=20,
         help="maximum number of completed/failed runs to include in --summary",
     )
+    command.add_argument(
+        "--export-ledger",
+        metavar="DIRECTORY",
+        help="write one smartsom.ledger-entry/v1 JSON per current-runtime run",
+    )
+    command.add_argument(
+        "--host-label",
+        help="machine label recorded in --export-ledger entries (required with it)",
+    )
+    command.add_argument(
+        "--main-ref",
+        default="origin/main",
+        help="Git ref that defines formal eligibility for --export-ledger",
+    )
     command = commands.add_parser("wandb")
     sub = command.add_subparsers(
         dest="wandb_command", required=True, parser_class=parser_type
@@ -678,6 +692,19 @@ def _execute_args(args, parser):
                 status=args.status,
             )
         elif args.command == "runs":
+            if getattr(args, "export_ledger", None):
+                if not args.host_label:
+                    raise ValueError("--export-ledger requires --host-label")
+                from smartsom.telemetry.ledger_export import export_ledger
+
+                counts = export_ledger(
+                    Path(args.export_ledger),
+                    host_label=args.host_label,
+                    roots=args.root,
+                    main_ref=args.main_ref,
+                )
+                print(json.dumps(counts, sort_keys=True))
+                return 0
             if getattr(args, "summary", False):
                 from smartsom.telemetry.monitor_summary import (
                     collect_summary,

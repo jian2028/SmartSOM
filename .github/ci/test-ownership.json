@@ -43,6 +43,7 @@
         "tests/unit/test_holding.py",
         "tests/unit/test_incremental_batch.py",
         "tests/unit/test_launch_workflow.py",
+        "tests/unit/test_ledger_export.py",
         "tests/unit/test_map_catalog.py",
         "tests/unit/test_map_geometry.py",
         "tests/unit/test_online_concurrency.py",
