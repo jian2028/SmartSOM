@@ -78,9 +78,13 @@ A missing value is `null` (or absent from a table cell), never `0`, `"-"` or
 `formal_eligible` is `true` only when the recorded commit is contained in
 `--main-ref` and the recorded Git status has no tracked changes. Untracked files
 do not change the executed source and are ignored; `dirty` still reports them.
+Tracked changes are read from a status recorded as `porcelain-v2-branch`; a
+status in any other or unrecorded format leaves `tracked_changes` as `null`.
 Reasons are `commit-not-on-main`, `tracked-changes`, `git-not_recorded`,
-`git-unavailable_at_launch` and `main-ref-unavailable`; the last three leave
-`formal_eligible` as `null`. Eligibility only describes source identity. It is
+`git-unavailable_at_launch`, `git-status-format-unknown` and
+`main-ref-unavailable`; the last four leave `formal_eligible` as `null`. A stale
+`--main-ref` reports a merged commit as `commit-not-on-main` until the next
+export after a fetch. Eligibility only describes source identity. It is
 not a formal-experiment authorization or a research claim.
 
 ## Metrics file (`smartsom.ledger-metrics/v1`)

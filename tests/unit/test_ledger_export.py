@@ -19,7 +19,14 @@ TRACKED = "# branch.oid x\n1 .M N... 100644 100644 100644 a b src/x.py"
 
 
 def _git(commit=MAIN, status=UNTRACKED, dirty=True):
-    return {"git": {"commit": commit, "dirty": dirty, "status": status}}
+    return {
+        "git": {
+            "commit": commit,
+            "dirty": dirty,
+            "status": status,
+            "status_format": "porcelain-v2-branch",
+        }
+    }
 
 
 def _run(
@@ -250,3 +257,27 @@ def test_unknown_status_defers_metrics(tmp_path):
     _export(tmp_path, [runs])
     entry = _entry(tmp_path, "r-new")
     assert entry["status"] == "unknown" and entry["absent"]["metrics"] == "pending"
+
+
+def test_status_in_unknown_format_leaves_eligibility_unknown(tmp_path):
+    runs = tmp_path / "runs"
+    # A dirty tree in porcelain v1 has no "1 " prefix; it must not read as clean.
+    git = {"commit": MAIN, "dirty": True, "status": " M src/x.py"}
+    _run(runs / "v1", "r-v1", source={"git": git})
+    _export(tmp_path, [runs])
+    entry = _entry(tmp_path, "r-v1")
+    assert entry["source"]["tracked_changes"] is None
+    assert entry["formal_eligible"] is None
+    assert entry["formal_reasons"] == ["git-status-format-unknown"]
+
+
+def test_cli_rejects_ledger_options_without_export(tmp_path, capsys):
+    runs = tmp_path / "runs"
+    _run(runs / "a5", "cli2")
+    assert main(["runs", "--root", str(runs), "--host-label", "mac"]) == 2
+    assert "--export-ledger" in capsys.readouterr().err
+    output = tmp_path / "ledger"
+    args = ["runs", "--root", str(runs), "--export-ledger", str(output)]
+    assert main([*args, "--host-label", "mac", "--summary"]) == 2
+    assert "--summary" in capsys.readouterr().err
+    assert not output.exists()

@@ -34,6 +34,8 @@ UNKNOWN_STATUSES = {"unknown"}
 CATEGORIES = ("train", "evaluate", "smoke", "calibrate")
 # Porcelain v2 entries that describe tracked changes; untracked "?" and ignored "!"
 # files do not change the source a run executed.
+# evidence.source_identity() records `git status --porcelain=v2 --branch`.
+STATUS_FORMAT = "porcelain-v2-branch"
 TRACKED_CHANGE_PREFIXES = ("1 ", "2 ", "u ")
 
 
@@ -104,14 +106,19 @@ def _source(*documents) -> tuple[dict, dict]:
         )
         return {"implementation_sha256": implementation}, {"source.git": reason}
     status = str(git.get("status") or "")
-    tracked = any(
-        line.startswith(TRACKED_CHANGE_PREFIXES) for line in status.splitlines()
-    )
+    if not status:
+        tracked = bool(git.get("dirty"))
+    elif git.get("status_format") == STATUS_FORMAT:
+        tracked = any(
+            line.startswith(TRACKED_CHANGE_PREFIXES) for line in status.splitlines()
+        )
+    else:  # Prefixes are only meaningful for porcelain v2; do not guess.
+        tracked = None
     return {
         "commit": git["commit"],
         "branch": git.get("branch") or None,
         "dirty": bool(git.get("dirty")),
-        "tracked_changes": tracked if status else bool(git.get("dirty")),
+        "tracked_changes": tracked,
         "implementation_sha256": implementation,
     }, {}
 
@@ -150,6 +157,8 @@ def _formal(source: dict, on_main, missing: dict) -> tuple[bool | None, list[str
         return None, ["main-ref-unavailable"]
     if not contained:
         reasons.append("commit-not-on-main")
+    if source["tracked_changes"] is None:
+        return None, reasons + ["git-status-format-unknown"]
     if source["tracked_changes"]:
         reasons.append("tracked-changes")
     return not reasons, reasons

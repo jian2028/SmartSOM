@@ -284,8 +284,8 @@ def _parser():
     )
     command.add_argument(
         "--main-ref",
-        default="origin/main",
-        help="Git ref that defines formal eligibility for --export-ledger",
+        help="Git ref that defines formal eligibility for --export-ledger "
+        "(default origin/main)",
     )
     command = commands.add_parser("wandb")
     sub = command.add_subparsers(
@@ -692,16 +692,23 @@ def _execute_args(args, parser):
                 status=args.status,
             )
         elif args.command == "runs":
-            if getattr(args, "export_ledger", None):
+            exporting = getattr(args, "export_ledger", None)
+            if not exporting and (args.host_label or args.main_ref):
+                raise ValueError("--host-label and --main-ref require --export-ledger")
+            if exporting:
                 if not args.host_label:
                     raise ValueError("--export-ledger requires --host-label")
+                if getattr(args, "summary", False):
+                    raise ValueError(
+                        "--export-ledger cannot be combined with --summary"
+                    )
                 from smartsom.telemetry.ledger_export import export_ledger
 
                 counts = export_ledger(
                     Path(args.export_ledger),
                     host_label=args.host_label,
                     roots=args.root,
-                    main_ref=args.main_ref,
+                    main_ref=args.main_ref or "origin/main",
                 )
                 print(json.dumps(counts, sort_keys=True))
                 return 0
