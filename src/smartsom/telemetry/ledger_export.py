@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import socket
 import subprocess
 from functools import cache
 from pathlib import Path
@@ -370,18 +371,29 @@ def _index_line(entry: dict) -> dict:
     }
 
 
+def _host_key(name) -> str:
+    """Normalize a host name so `M5-Pro.local` and `m5-pro` compare equal."""
+    name = str(name).strip().lower().rstrip(".")
+    return name.removesuffix(".local")
+
+
 def export_ledger(
     output: Path,
     *,
     host_label: str,
     roots=None,
+    exclude=(),
     main_ref: str = "origin/main",
     repository: Path | None = None,
     process_table=None,
     on_main=None,
+    local_host: str | None = None,
 ) -> dict:
     """Write entries, terminal metrics and an index; return counts of what happened.
 
+    Each run is exported only by the machine it ran on: a run whose recorded host
+    differs from `local_host` (default: this machine) is a copy and is skipped.
+    Runs that predate recorded hosts can be skipped with `exclude` directories.
     Existing ledger files are never deleted: a run removed locally keeps its last entry.
     """
     if process_table is None:
@@ -390,14 +402,27 @@ def export_ledger(
         process_table = cache(processes)
     on_main = on_main or main_ancestry(repository or project_root(), main_ref)
     output = Path(output)
+    local = _host_key(local_host or socket.gethostname())
+    excluded = [Path(path).expanduser().resolve() for path in exclude]
     found: dict[str, tuple[dict, list, list[str]]] = {}
     counts = dict.fromkeys(
-        ("written", "unchanged", "skipped_legacy", "skipped_hidden", "skipped_error"),
+        (
+            "written",
+            "unchanged",
+            "skipped_legacy",
+            "skipped_hidden",
+            "skipped_error",
+            "skipped_excluded",
+            "skipped_foreign",
+        ),
         0,
     )
     for directory in discover_top_level_runs(roots):
         if _hidden(directory, roots or [project_root() / "runs"]):
             counts["skipped_hidden"] += 1
+            continue
+        if any(directory.resolve().is_relative_to(path) for path in excluded):
+            counts["skipped_excluded"] += 1
             continue
         try:
             built = build_entry(
@@ -413,6 +438,10 @@ def export_ledger(
             counts["skipped_legacy"] += 1
             continue
         entry, metrics = built
+        recorded = entry["recorded_host"]
+        if recorded and _host_key(recorded) != local:
+            counts["skipped_foreign"] += 1  # The host that ran it exports it.
+            continue
         previous = found.get(entry["run_id"])
         # A copied run directory keeps its ID; the most recently updated copy wins.
         if previous is None or (entry["updated_at"] or 0) > (

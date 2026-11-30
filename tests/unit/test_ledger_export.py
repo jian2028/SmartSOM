@@ -81,13 +81,15 @@ def _run(
     return root
 
 
-def _export(tmp_path, roots, on_main=lambda commit: commit == MAIN):
+def _export(tmp_path, roots, on_main=lambda commit: commit == MAIN, **options):
+    options.setdefault("local_host", "M5-Pro")  # The fixture's recorded host.
     return export_ledger(
         tmp_path / "ledger",
         host_label="mac",
         roots=roots,
         process_table=lambda: [],
         on_main=on_main,
+        **options,
     )
 
 
@@ -281,3 +283,26 @@ def test_cli_rejects_ledger_options_without_export(tmp_path, capsys):
     assert main([*args, "--host-label", "mac", "--summary"]) == 2
     assert "--summary" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_only_the_host_that_ran_a_run_exports_it(tmp_path):
+    runs = tmp_path / "runs"
+    _run(runs / "here", "r-here")
+    copy = _run(runs / "copy", "r-copy")
+    plan = json.loads((copy / "plan.json").read_text())
+    plan["facts"]["host"] = {"name": "budgetvm.example"}
+    (copy / "plan.json").write_text(json.dumps(plan))
+    _run(runs / "old", "r-old", meta=False)  # No recorded host: kept.
+
+    counts = _export(tmp_path, [runs], local_host="m5-pro.local")
+    assert counts["skipped_foreign"] == 1 and counts["entries"] == 2
+    assert not (tmp_path / "ledger/runs/r-copy.json").exists()
+
+
+def test_excluded_directories_are_skipped(tmp_path):
+    runs = tmp_path / "runs"
+    _run(runs / "server-copy" / "a5", "r-copied", meta=False)
+    _run(runs / "local", "r-local")
+    counts = _export(tmp_path, [runs], exclude=[runs / "server-copy"])
+    assert counts["skipped_excluded"] == 1 and counts["entries"] == 1
+    assert not (tmp_path / "ledger/runs/r-copied.json").exists()

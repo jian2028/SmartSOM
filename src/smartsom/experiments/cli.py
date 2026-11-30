@@ -287,6 +287,12 @@ def _parser():
         help="Git ref that defines formal eligibility for --export-ledger "
         "(default origin/main)",
     )
+    command.add_argument(
+        "--exclude",
+        action="append",
+        metavar="DIRECTORY",
+        help="skip runs under this directory in --export-ledger (repeatable)",
+    )
     command = commands.add_parser("wandb")
     sub = command.add_subparsers(
         dest="wandb_command", required=True, parser_class=parser_type
@@ -693,8 +699,10 @@ def _execute_args(args, parser):
             )
         elif args.command == "runs":
             exporting = getattr(args, "export_ledger", None)
-            if not exporting and (args.host_label or args.main_ref):
-                raise ValueError("--host-label and --main-ref require --export-ledger")
+            if not exporting and (args.host_label or args.main_ref or args.exclude):
+                raise ValueError(
+                    "--host-label, --main-ref and --exclude require --export-ledger"
+                )
             if exporting:
                 if not args.host_label:
                     raise ValueError("--export-ledger requires --host-label")
@@ -708,6 +716,7 @@ def _execute_args(args, parser):
                     Path(args.export_ledger),
                     host_label=args.host_label,
                     roots=args.root,
+                    exclude=args.exclude or (),
                     main_ref=args.main_ref or "origin/main",
                 )
                 print(json.dumps(counts, sort_keys=True))

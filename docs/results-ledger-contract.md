@@ -18,16 +18,23 @@ uv run --no-sync smartsom runs --root runs --root artifacts \
 - `--main-ref` (default `origin/main`) defines formal eligibility. Fetch it first.
 - Idempotent: unchanged content is not rewritten, so repeated exports on a
   quiet machine produce no Git diff. Existing ledger files are never deleted.
+- `--exclude DIRECTORY` (repeatable) skips runs under that directory.
 - Prints `{"entries", "written", "unchanged", "skipped_legacy",
-  "skipped_hidden", "skipped_error"}`.
+  "skipped_hidden", "skipped_error", "skipped_excluded", "skipped_foreign"}`.
 
 Only runs whose plan or manifest declares `runtime_contract:
 smartsom.current-runtime/v1` are exported. Historical formats are counted as
 `skipped_legacy` and are handled by separate extraction tools outside this
 repository. Directories with a hidden path component (for example `.ci-tmp`)
-are skipped. When the same run ID appears in several directories (a copied
-run), the most recently updated copy is exported and the others are listed in
-`other_locations`.
+are skipped.
+
+Each run is exported only by the machine it ran on. A run whose `facts.host.name`
+differs from this machine's host name (compared case-insensitively, ignoring a
+`.local` suffix) is a copy and counts as `skipped_foreign`; the machine that ran
+it exports it. Runs launched before `facts` existed record no host and are always
+exported, so copies of such runs must be excluded with `--exclude`. When the same
+run ID still appears in several local directories, the most recently updated
+copy is exported and the others are listed in `other_locations`.
 
 ## Layout
 
@@ -39,8 +46,8 @@ run), the most recently updated copy is exported and the others are listed in
 ```
 
 Several machines write separate output directories (`hosts/<label>/`) so that
-no two writers touch the same file. The same run ID under two host directories
-means a copied run; prefer the entry whose `host_label` matches the run's host.
+no two writers touch the same file. Because only the running machine exports a
+run, a run ID appears under at most one host directory.
 
 ## Entry fields
 
