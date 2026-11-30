@@ -227,7 +227,9 @@ submitting. Task pause/stop holds remain authoritative.
 Use `--task-id ID` for a task, `--command-id ID` for a control receipt, and `--json`
 for complete machine-readable output. `runs` lists discoverable runs; add
 `--summary --json` for the unified host/batch/metadata/progress/ETA export
-(`docs/monitor-summary-contract.md`). `monitor`
+(`docs/monitor-summary-contract.md`). `--export-ledger DIR --host-label NAME`
+writes one file per current-runtime run for a cross-machine results ledger
+(`docs/results-ledger-contract.md`). `monitor`
 is read-only; `attach` enables interactive controls.
 
 A successful whole-run `stop` returns exit code 0 when owned processes have exited,

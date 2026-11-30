@@ -273,6 +273,26 @@ def _parser():
         default=20,
         help="maximum number of completed/failed runs to include in --summary",
     )
+    command.add_argument(
+        "--export-ledger",
+        metavar="DIRECTORY",
+        help="write one smartsom.ledger-entry/v1 JSON per current-runtime run",
+    )
+    command.add_argument(
+        "--host-label",
+        help="machine label recorded in --export-ledger entries (required with it)",
+    )
+    command.add_argument(
+        "--main-ref",
+        help="Git ref that defines formal eligibility for --export-ledger "
+        "(default origin/main)",
+    )
+    command.add_argument(
+        "--exclude",
+        action="append",
+        metavar="DIRECTORY",
+        help="skip runs under this directory in --export-ledger (repeatable)",
+    )
     command = commands.add_parser("wandb")
     sub = command.add_subparsers(
         dest="wandb_command", required=True, parser_class=parser_type
@@ -678,6 +698,29 @@ def _execute_args(args, parser):
                 status=args.status,
             )
         elif args.command == "runs":
+            exporting = getattr(args, "export_ledger", None)
+            if not exporting and (args.host_label or args.main_ref or args.exclude):
+                raise ValueError(
+                    "--host-label, --main-ref and --exclude require --export-ledger"
+                )
+            if exporting:
+                if not args.host_label:
+                    raise ValueError("--export-ledger requires --host-label")
+                if getattr(args, "summary", False):
+                    raise ValueError(
+                        "--export-ledger cannot be combined with --summary"
+                    )
+                from smartsom.telemetry.ledger_export import export_ledger
+
+                counts = export_ledger(
+                    Path(args.export_ledger),
+                    host_label=args.host_label,
+                    roots=args.root,
+                    exclude=args.exclude or (),
+                    main_ref=args.main_ref or "origin/main",
+                )
+                print(json.dumps(counts, sort_keys=True))
+                return 0
             if getattr(args, "summary", False):
                 from smartsom.telemetry.monitor_summary import (
                     collect_summary,
