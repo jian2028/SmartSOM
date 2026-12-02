@@ -47,7 +47,12 @@ class ProductionSimulator:
         self._qualified_shipments = set()
         self._overdue_time = 0
         self._last_reward_components = None
+        # Development: expected failure increments of operations started since the last step.
+        self._expected_failed = 0.0
         self.attempts = Counter()
+        # Development rework option (scenario.rework); "none" keeps the latent defect.
+        self.rework = scenario.rework
+        self._reworked = set()
         self.released = set()
         self.queue = []
         self.total_reward = 0.0
@@ -130,6 +135,8 @@ class ProductionSimulator:
             a.agv_id: {"cell": [a.initial_cell.x, a.initial_cell.y], "job": None}
             for a in sorted(self.factory.agvs, key=lambda a: a.agv_id)
         }
+        # Set by smartsom.traffic.bind_mover for the interference-free control.
+        self.shared_cells = False
         self.rankings = {
             k: [] for k in self.storage if self.roles[k] != "system_output"
         }
@@ -348,13 +355,14 @@ class ProductionSimulator:
                 moves[key] = (x + dx, y + dy)
         occupants = {tuple(a["cell"]): key for key, a in self.agvs.items()}
         counts = Counter(moves.values())
-        for key, dest in moves.items():
-            other = occupants.get(dest)
-            if counts[dest] > 1 or (
-                other in moves and moves[other] == tuple(self.agvs[key]["cell"])
-            ):
-                rejected[f"agv:{key}"] = "conflict"
-        changed = True
+        if not self.shared_cells:
+            for key, dest in moves.items():
+                other = occupants.get(dest)
+                if counts[dest] > 1 or (
+                    other in moves and moves[other] == tuple(self.agvs[key]["cell"])
+                ):
+                    rejected[f"agv:{key}"] = "conflict"
+        changed = not self.shared_cells
         while changed:
             changed = False
             for key, dest in moves.items():
@@ -396,7 +404,9 @@ class ProductionSimulator:
             "passing_change": passing - previous_passing,
             "overdue_time": overdue,
             "failed": failed,
+            "expected_failed": self._expected_failed,
         }
+        self._expected_failed = 0.0
         from smartsom.rewards.default import committed_reward
 
         reward = committed_reward(
@@ -428,6 +438,9 @@ class ProductionSimulator:
                 if x.quality_mode_id == action.mode_id
             )
         )
+        self._expected_failed += (1 - row["risk"]) * float(mode.error_rate)
+        if self.rework != "none":
+            self.metrics[f"starts_{action.mode_id}"] += 1
         lo, hi = (
             Fraction(self.scenario.processing_low),
             Fraction(self.scenario.processing_high),
@@ -516,6 +529,12 @@ class ProductionSimulator:
             if not row["defective"]:
                 self._qualified_shipments.add(demand)
             self._reveal(job)
+            if self.rework == "restart" and row["defective"]:
+                # Final inspection scraps the unit; the order is released again.
+                self.shipped.discard(demand)
+                del self.shipment_times[demand]
+                self._rework_event(job, demand)
+                self._enqueue(demand)
         else:
             self._place(job, owner, slot)
         self._emit(kind, agv=agv, job=job, owner=owner, slot=slot)
@@ -542,6 +561,16 @@ class ProductionSimulator:
             defect = self._draw("quality", job, op.operation_id) < Fraction(
                 mode.error_rate
             )
+            if defect and self.rework == "scrap_inline":
+                # Detected at once; scrapped on the spot and released again.
+                demand = row["demand"]
+                self._remove(job)
+                row.update(location="scrapped", slot=None, since=self.tick)
+                del self.jobs[job]
+                self._rework_event(job, demand)
+                self._enqueue(demand)
+                self._release_lost_pickups(key)
+                continue
             row["defective"] |= defect
             row["quality"] = "UNKNOWN"
             row["risk"] += (1 - row["risk"]) * float(mode.error_rate)
@@ -555,6 +584,27 @@ class ProductionSimulator:
                 **{},
                 elapsed=state["elapsed"],
             )
+
+    def _release_lost_pickups(self, machine):
+        """Cancel pickup reservations that counted on a scrapped started job."""
+        owner = self.post.get(machine)
+        if owner is None:
+            return
+        stock = sum(len(rows) for rows in self.storage[owner].values())
+        committed = sorted(
+            (a["service"] is not None, key)
+            for key, a in self.agvs.items()
+            if a.get("target") and a["target"]["owner"] == owner
+        )
+        for _, vehicle in committed[: max(0, len(committed) - stock)]:
+            self.protocol.cancel(vehicle, "rework_scrapped")
+
+    def _rework_event(self, job, demand):
+        self.metrics["rework_events"] += 1
+        if demand not in self._reworked:
+            self._reworked.add(demand)
+            self.metrics["rework_orders"] += 1
+        self._emit("rework", job=job, demand=demand, design=self.rework)
 
     def privileged_reward_components(self):
         """Trainer-only per-interval deltas; never added to an event or snapshot."""
@@ -653,7 +703,9 @@ class ProductionSimulator:
 
     def _check(self):
         cells = [tuple(a["cell"]) for a in self.agvs.values()]
-        if len(cells) != len(set(cells)) or any((c in self.solids for c in cells)):
+        if (not self.shared_cells and len(cells) != len(set(cells))) or any(
+            (c in self.solids for c in cells)
+        ):
             raise AssertionError("AGV collision")
         held = []
         for owner, slots in self.storage.items():

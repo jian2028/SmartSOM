@@ -7,7 +7,8 @@ import torch
 from torch import nn
 
 from smartsom.representations.v2 import concat
-from smartsom.representations.v2.observation import CONTEXT, FEATURES, SCHEMA
+from smartsom.representations.v2.observation import CONTEXT, SCHEMA
+from smartsom.representations.v2.observation import width as fields
 from smartsom.representations.v2.rules import CATALOG
 from smartsom.representations.v2.social_config import social_config
 
@@ -53,13 +54,13 @@ class Attention(nn.Module):
 
 
 class Branch(nn.Module):
-    def __init__(self, group, stage, social_enabled, concat_slots=None):
+    def __init__(self, group, stage, social_enabled, concat_slots=None, peer=None):
         super().__init__()
         self.group, self.stage, self.social_enabled = group, stage, social_enabled
         self.concat_slots = concat_slots
         point = group + "." + stage
         self.candidate = mlp(
-            point + "/candidate", [FEATURES[point] + len(CATALOG[point]), 32, 32]
+            point + "/candidate", [fields(point, peer) + len(CATALOG[point]), 32, 32]
         )
         width = 32 if point == "dispatcher.pickup" else 67 if group == "machine" else 64
         extra = 0
@@ -156,7 +157,9 @@ class Branch(nn.Module):
 
 
 class Network(nn.Module):
-    def __init__(self, group, *, social_enabled, value_head, concat_slots=None):
+    def __init__(
+        self, group, *, social_enabled, value_head, concat_slots=None, peer=None
+    ):
         super().__init__()
         role, _, selected_stage = group.partition(".")
         self.group = role
@@ -174,7 +177,7 @@ class Network(nn.Module):
         )
         self.branches = nn.ModuleDict(
             {
-                stage: Branch(role, stage, social_enabled, concat_slots)
+                stage: Branch(role, stage, social_enabled, concat_slots, peer)
                 for stage in stages
             }
         )
@@ -218,9 +221,8 @@ def pack(requests, *, critics, options):
         indices = [i for i, r in enumerate(requests) if r.stage == stage]
         rows = [requests[i] for i in indices]
         group = rows[0].group
-        point = group + "." + stage
         n = len(rows)
-        size = FEATURES[point] + len(CATALOG[point])
+        size = len(rows[0].inputs["candidates"][0])
         data = {
             "indices": torch.tensor(indices),
             "context": torch.tensor(
@@ -324,11 +326,14 @@ def create_network(*, group, options, value_head, social_enabled=None, social=No
     settings = social_config(social, social_enabled)
     # The paired built-ins must describe the same information and fusion layout.
     # External observations retain their own schema contract.
+    peer = None
     if (
         options.observation.target
         == "smartsom.representations.v2.observation.create_observation"
     ):
-        observed = social_config(**options.observation.params)
+        params = options.observation.params
+        peer = params.get("peer")
+        observed = social_config(params.get("social"), params.get("social_enabled"))
         if observed != settings:
             raise ValueError("observation/network social configuration mismatch")
     return Network(
@@ -336,6 +341,7 @@ def create_network(*, group, options, value_head, social_enabled=None, social=No
         social_enabled=settings.kind == "implicit",
         value_head=value_head,
         concat_slots=settings.slots,
+        peer=peer,
     )
 
 

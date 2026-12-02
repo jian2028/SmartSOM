@@ -89,9 +89,12 @@ class JobGenerator(SceneModel):
     routes: Routes = Field(default_factory=Routes)
     processing: Processing = Field(default_factory=Processing)
     due_dates: DueDates = Field(default_factory=DueDates)
+    # Development: none | scrap_inline | restart (see ProductionScenario).
+    rework: Literal["none", "scrap_inline", "restart"] = "none"
 
     def workload_fields(self):
         return dict(
+            **({} if self.rework == "none" else {"rework": self.rework}),
             schema="smartsom.base-workload/v1",
             orders=self.orders.total,
             initial_orders=self.orders.initial,
@@ -124,6 +127,7 @@ class JobGenerator(SceneModel):
                 urgent_multiplier=workload.urgent_due,
                 mixture=workload.due_mixture,
             ),
+            rework=getattr(workload, "rework", "none"),
         )
 
 

@@ -80,6 +80,13 @@ Each step feeds the next. After reading a step's results, set the chosen value i
 | `1l-access` | open / comb in every cell at 6 and 8 AGVs; 2 access points per machine buffer; 1, 3 or 4 entry and exit ports | combined Rule | 30 | 62 | which layout settings matter |
 | `1m-lookahead` | the `1l-access` worlds | lookahead Rule | 30 | 62 | whether shop locking is a dispatch-rule effect |
 | `1n-pibt` | traffic rule shared / PIBT; open and comb in every cell; one access point, single-lane floors, one entry and exit port | lookahead Rule | 30 | 50 | whether a standard traffic rule removes the traffic failures |
+| `1o-updown` | two access points per machine buffer, above and below; floor open / mixed; every cell | lookahead Rule, PIBT | 30 | 24 | the vertical-aisle width under the up-and-down access points |
+| `1p-fleet` | the two floors of `1o-updown` with 4 / 8 / 10 AGVs; every cell | lookahead Rule, PIBT | 30 | 72 | whether the floor effect depends on the fleet |
+| `1q-matrix` | the two floors of `1o-updown` with 4 / 6 / 8 / 10 AGVs; every cell | lookahead Rule, interference-free control with and without early approach | 30 | 192 | what the real road adds to a travel-time matrix |
+| `1r-rules` | the chosen floor with 4 / 6 / 8 / 10 AGVs; every cell | combined Rule, random; PIBT | 30 | 96 | the rule baseline and the headroom between rules |
+| `1s-io` | one or four entry and exit ports on the chosen floor, 6 AGVs; every cell | lookahead Rule, PIBT | 30 | 24 | the number of entry and exit ports |
+| `1t-confirm` | the chosen floor with 4 / 6 AGVs; every cell | lookahead Rule; PIBT and both controls | 100 | 72 | whether the `1q-matrix` difference holds on more worlds |
+| `1u-io1-matrix` | one entry and exit port on the chosen floor, 4 / 6 AGVs; every cell | lookahead Rule; PIBT and both controls | 30 | 72 | whether the road differs from the control with a single load/unload station |
 
 `1a-due` was added because load alone did not move on-time delivery into the
 60-80% target band. `CHOSEN` is `rho` 0.85, due-date scale 1.5, capacity 4 and
@@ -180,6 +187,253 @@ arm sets `claim_resting_ports`. No arm separates these parts, so the result is f
 the PIBT rule as adapted in `src/smartsom/traffic/pibt_mover.py`. These are
 development screening runs on one branch.
 
+Step 1o gives every machine buffer two access points, the cell above and the cell
+below it (scenario files `-pud`), and drops the one beside the buffer on the side
+away from its machine, under PIBT and the lookahead Rule with 6 AGVs. It runs
+every cell on the open floor and on `mixed`. The open floor has two-cell vertical
+aisles and two-cell cross aisles between the machine rows; the cross aisles along
+the top and the bottom edge are one cell wide. `mixed` differs only in 12 blocked
+cells that narrow the three vertical aisles to one cell (x = 1, 6 and 12) beside
+the machine rows. Neither floor has a dead-end cell or a road edge that lies on
+no cycle. The comparison floor with three access points is the
+`open-agv06-p3-io2-pibt` entry of step 1n. That entry ran before a clean-up of the
+mover that was meant to keep its behaviour; rerun with the current mover, all 360
+of its worlds give the same cost, tardiness, duration and decision count.
+
+All 720 new worlds drain, as do the 360 of the comparison. Paired differences in
+mean cost over the 30 worlds of a cell:
+
+| Comparison | range over the 12 cells | cells beyond two standard errors |
+| --- | --- | ---: |
+| above and below - three access points, open floor | -6.5 to +5.5 | 3 (two lower, one higher) |
+| `mixed` - open, above and below | -1.5 to +5.9 | 0 |
+
+For the access points, 3 of 12 cells beyond two standard errors with mixed signs
+is not clearly more than chance. For the floor, `mixed` costs more in 8 of the 12
+cells and in all three one-machine-per-operation cells (+3.6 +- 2.0,
++5.9 +- 3.9, +3.9 +- 2.6 on costs of 91 to 126). With standard errors of 1.4 to
+4.0 per cell the cost does not bound the loss in a cell: the upper 95% limits
+reach +14 (13%). Pooled over the 360 worlds the difference is +2.0 +- 0.8, and
+over the 90 one-machine-per-operation worlds +4.4 +- 1.7; the pooling was chosen
+after seeing the cells, and the cells share order seeds, so these errors are
+somewhat too small.
+
+The cost is the mean tardiness plus ten times the number of failed orders, and
+the failed orders show no consistent shift with the floor (cell means 5.9 to 8.3
+on both, differences -0.2 to +0.5). The mean tardiness alone is higher on `mixed`
+in all six cells with K = 4 or 8, by 1.0 to 4.6 ticks (8% to 13%), beyond two standard
+errors in four of the six; in the six other cells it moves by -1.6 to +0.3. The
+split by K and the look at tardiness were chosen after seeing the cells.
+
+The step shows that neither change costs a drained world, that the access-point
+change has no consistent effect on cost; it suggests that the narrower vertical
+aisles raise tardiness by about a tenth where machines are least interchangeable. One
+fleet size, one Rule and one mover were run. These are development screening runs
+on one branch.
+
+Step 1p repeats step 1o's two floors with 4, 8 and 10 AGVs (scenario files
+`-agv4-pud`, `-agv8-pud`, `-pud` and their `-mixed` forms); the 6-AGV arms are
+step 1o. All 2160 new worlds drain. Paired difference in mean tardiness, `mixed` -
+open, pooled over the 180 worlds of six cells:
+
+| AGVs | K = 1 or 2 | K = 4 or 8 | cells of 12 beyond two standard errors |
+| ---: | --- | --- | ---: |
+| 4 | +0.55 +- 0.44 | +7.80 +- 1.51 | 4 |
+| 6 | -0.19 +- 0.31 | +2.74 +- 0.53 | 4 |
+| 8 | +0.42 +- 0.28 | +0.95 +- 0.36 | 2 |
+| 10 | +0.01 +- 0.31 | +0.63 +- 0.64 | 2 |
+
+The split by K follows step 1o and was chosen there after seeing the cells; the
+cells share order seeds, so the pooled errors are somewhat too small. In ticks the
+narrower vertical aisles cost most where vehicles are scarce. Relative to the
+open floor's tardiness in the K = 4 or 8 cells the difference is +6.6%, +9.9%,
++4.7% and +3.5% at 4, 6, 8 and 10 AGVs, largest at 6; at 8 and 10 it is small but
+not shown to be zero. The failed orders show no shift with the floor at any fleet,
+and the cost shows the same pattern with fewer cells beyond two standard errors
+(2, 0, 0 and 1 of 12).
+
+The ratio of realized to shortest-path transit time (summed over the completed
+trips of a task, from dispatcher acceptance to arrival at a port, which includes
+waiting for the destination) differs between the floors by at most 0.13 in a task
+and is higher on `mixed` in 8 of the 48. Shortest paths between machines are about
+3% longer on `mixed`. The ratio therefore does not explain the tardiness
+difference, and the step does not identify its mechanism. On both floors and in
+every cell the mean tardiness falls or stays within 0.24 as vehicles are added;
+the fleets are not nested (the 4-AGV fleet contains a vehicle the 6-AGV fleet
+lacks). One Rule and one mover were run. These are development screening runs on
+one branch.
+
+Step 1q runs the worlds of steps 1o and 1p again with the interference-free
+control in place of PIBT
+([ADR 0087](../../docs/decisions/0087-interference-free-traffic-control.md)):
+vehicles drive shortest paths, stand on the same cell and pass through each
+other, and a port serves any number of them at once. That is the transport model
+of a travel-time matrix built from the same floor. Everything else, including the
+lookahead Rule, is unchanged. The control has two forms. In `free` a vehicle
+moves only while its destination can serve it, as under PIBT. It then differs
+from the road arm in four ways, and "road minus control" below is their sum:
+vehicles do not block each other; a port has no queue; a vehicle that is not
+served stays on a port instead of leaving it; and every vehicle takes the nearest
+of a buffer's two access points, where PIBT may send a later vehicle to the
+farther one. In `free-early` a vehicle also sets off as soon as it has a
+destination and waits on the port, which is how a travel-time model is usually
+run. All 5760 new worlds drain. In `free-early` the realized transit time equals
+the shortest-path time in every task (ratio 1.000), so the control moves at the
+shortest-path time. The road arm is the recorded output of steps 1o and 1p; with
+the changed source two of its 96 tasks were rerun and reproduce the record.
+
+Mean tardiness per world, road (PIBT) minus control, pooled over the cells with
+its standard error, and as a share of the control's mean:
+
+| Cells | Floor | 4 AGVs | 6 AGVs | 8 AGVs | 10 AGVs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| K = 1, 2 | open | −0.2 ± 0.4 | +0.7 ± 0.4 | −0.1 ± 0.3 | +0.2 ± 0.3 |
+| K = 1, 2 | mixed | +0.9 ± 0.5 | −0.1 ± 0.3 | +0.5 ± 0.3 | +0.0 ± 0.3 |
+| K = 4, 8 | open | +14.1 ± 1.5 (+14%) | +1.4 ± 0.5 (+5%) | +1.5 ± 0.4 (+8%) | +1.1 ± 0.6 (+7%) |
+| K = 4, 8 | mixed | +22.5 ± 1.9 (+22%) | +4.1 ± 0.6 (+15%) | +2.4 ± 0.4 (+13%) | +1.5 ± 0.3 (+9%) |
+| K = 8 | open | +21.5 ± 2.5 (+14%) | +3.0 ± 0.8 (+9%) | +2.2 ± 0.5 (+10%) | +2.3 ± 1.2 (+12%) |
+| K = 8 | mixed | +36.4 ± 2.7 (+23%) | +6.4 ± 1.0 (+19%) | +4.0 ± 0.6 (+19%) | +1.8 ± 0.5 (+9%) |
+
+Of the 12 cells the difference is beyond two standard errors in 6, 2, 3 and 2 on
+`open` and 7, 5, 4 and 2 on `mixed` at 4, 6, 8 and 10 AGVs, never with the road
+ahead. With one or two capability groups the road and the control differ by less
+than one tick in every pooled entry, one of the eight beyond two standard errors
+(`mixed`, 4 AGVs). With four or eight the road is later, most in ticks where vehicles are
+scarce, and on `mixed` by about one and a half to three times the `open`
+difference up to 8 AGVs. The cost follows the tardiness (pooled over all cells
++8.3, +1.7, +1.6, +0.8 on `open` and +13.4, +2.2, +2.0, +1.8 on `mixed`); the
+failed orders differ by at most 0.3 per 100.
+
+Under the controls the floors differ little: `mixed` minus `open` in the K = 4 or
+8 cells is −0.6 ± 1.4, +0.1 ± 0.5, +0.1 ± 0.3 and +0.3 ± 0.3 in `free` and
++0.3 ± 1.2, +0.6 ± 0.4, +0.4 ± 0.3 and +0.2 ± 0.2 in `free-early`, against +7.8,
++2.7, +1.0 and +0.6 under PIBT in step 1p. The floor effect under PIBT minus that
+under `free`, paired by world, is +8.4 ± 1.9, +2.6 ± 0.7, +0.9 ± 0.5 and
++0.4 ± 0.7. At 4 and 6 AGVs the floor effect of steps 1o and 1p is thus absent
+without the road's traffic and is not explained by the 3% longer paths; at 8 and
+10 AGVs it is too small for the comparison to separate. In the K = 1 or 2 cells
+one control entry is beyond two standard errors (`free-early`, 4 AGVs,
++1.0 ± 0.3). By construction the control has no aisle width.
+
+Setting off early lowers the control's tardiness further: `free` minus
+`free-early` is 13.8, 4.7, 3.2 and 3.5 ticks in the K = 4 or 8 cells on `open`
+and 3.8, 1.6, 2.4 and 1.6 in the K = 1 or 2 cells. Against `free-early` the road
+is later by 28% to 39% in the K = 4 or 8 cells and by 11% to 19% in the others,
+at every fleet and on both floors. That gap compares the road with a different
+movement rule as well as with the control: the grid movers hold a vehicle back
+until its destination can serve it, and no road mover that approaches early was
+run, so the gap is not a bound on what the road costs. The gap to `free` is the
+like-for-like one, with the four differences listed above.
+
+The K split follows step 1o, the K = 8 rows are a further subset chosen after
+seeing the cells, and the cells share order seeds, as before. One Rule was run,
+and its decisions use shortest-path distances in every arm. The step does not
+separate the four differences between road and control. These are development
+screening runs on one branch; the control arm is not a model of the factory.
+
+Chosen after this step (2026-11-22): the `mixed` floor with the up-and-down
+access points, because it is the floor on which the road differs most from the
+control. `FLOOR` in the build script records it for later steps; the fleet and
+the K levels are still open.
+
+Steps 1r to 1u (2026-11-22) run on the chosen floor (`FLOOR`).
+
+Step 1t repeats the comparison of step 1q with 100 worlds per task at 4 and 6
+AGVs; the first 30 worlds of a task are those of step 1q. All 7200 worlds drain.
+Mean tardiness per world, road (PIBT) minus `free`, pooled over the three fault
+conditions, with the 70 new worlds alone in the last two columns:
+
+| Cells | 4 AGVs | 6 AGVs | new worlds, 4 AGVs | new worlds, 6 AGVs |
+| --- | ---: | ---: | ---: | ---: |
+| K = 1 | +0.1 ± 0.4 | −0.3 ± 0.3 | +0.2 ± 0.5 | −0.4 ± 0.4 |
+| K = 2 | +1.8 ± 0.4 (+8%) | +0.0 ± 0.2 | +1.7 ± 0.4 | +0.1 ± 0.3 |
+| K = 4 | +10.0 ± 0.9 (+21%) | +1.6 ± 0.3 (+8%) | +10.6 ± 1.0 | +1.5 ± 0.3 |
+| K = 8 | +33.7 ± 1.5 (+22%) | +6.4 ± 0.5 (+20%) | +32.6 ± 1.9 | +6.4 ± 0.6 |
+| K = 4, 8 | +21.9 ± 1.0 (+21%) | +4.0 ± 0.3 (+15%) | +21.6 ± 1.2 | +4.0 ± 0.4 |
+
+The differences of step 1q (+22.5 and +4.1 for K = 4 or 8) recur on the new
+worlds. The fault conditions of a K share order seeds; with the worlds clustered
+by seed the standard errors of the K = 4, 8 row are 1.0 and 0.3, as without. In
+each of the twelve K = 4 or 8 tasks the difference is beyond two standard errors;
+in none of the six K = 1 tasks. Against `free-early` the road is later by 37% at
+both fleets for K = 4 or 8 and by 11% to 14% for K = 1 or 2, with the caveat of
+step 1q that this gap includes the movement rule.
+
+Step 1s changes the entry and exit ports at 6 AGVs: one port per side at mid
+height, or four per side, against the two corner ports. All worlds drain. A
+world's due dates are set from the nominal travel on its own layout, so the
+port layouts have different due dates for the same orders (on average +3.6,
+−1.0, +2.5 and +3.7 ticks per order with one port and 0.0, −2.9, −7.4 and −7.2
+with four, for K = 1, 2, 4 and 8). Tardiness is therefore not comparable between
+port layouts; the mean flow time is. Mean flow time minus that with two ports:
+
+| Cells | one port | four ports |
+| --- | ---: | ---: |
+| K = 1 | +14.2 ± 1.0 | −10.0 ± 1.2 |
+| K = 2 | +7.0 ± 1.1 | +0.9 ± 1.1 |
+| K = 4 | +5.4 ± 1.1 | −3.7 ± 1.1 |
+| K = 8 | −13.1 ± 1.7 | −19.3 ± 1.8 |
+
+One port is slower than four for every K (by 6.0 to 24.2). Against the two
+corner ports, one mid-height port is slower for K = 1, 2 and 4 and faster for
+K = 8; the cause of the K = 8 gain was not examined.
+
+The same holds between the two floors, to a small degree: the due dates on
+`open` are tighter than on `mixed` by 0.2 and 2.4 ticks per order for K = 4 and
+8 and equal for K = 1 and 2. On mean flow time, `mixed` minus `open` under PIBT
+for K = 4 or 8 is +10.9 ± 1.7, +6.6 ± 0.9, +4.8 ± 0.8 and +3.3 ± 0.9 at 4, 6, 8
+and 10 AGVs, larger than the tardiness differences reported for steps 1o and 1p
+and of the same sign. Comparisons within one layout (road against control,
+between rules, between fleets) are not affected.
+
+Step 1r runs the combined Rule and the random rule policy under PIBT at 4, 6, 8
+and 10 AGVs; the lookahead Rule's entries are those of steps 1o and 1p. Every
+world drains under each of the three policies (1440 worlds each). Cost J per
+world under the lookahead Rule, and the combined Rule's cost minus it:
+
+| Cells | 4 AGVs | 6 AGVs | 8 AGVs | 10 AGVs |
+| --- | ---: | ---: | ---: | ---: |
+| K = 1, 2: lookahead | 101.8 | 90.8 | 88.6 | 87.3 |
+| K = 4, 8: lookahead | 219.1 | 99.6 | 85.0 | 81.8 |
+| K = 4, 8: combined − lookahead | +21.1 ± 2.9 | +3.0 ± 0.9 | +1.1 ± 0.6 | +0.6 ± 0.7 |
+| K = 8, medium: combined − lookahead | +83.6 ± 7.5 | +12.7 ± 3.6 | +3.7 ± 2.3 | −1.5 ± 2.1 |
+
+In the six K = 1 or 2 cells the two Rules give the same cost in every world, and
+in the two fault-free K = 4 and K = 8 cells in every world up to 8 and 6 AGVs.
+The lookahead Rule is ahead by two standard errors in four of the 48 tasks, all
+K = 8 with faults (low at 4 and 10 AGVs, medium at 4 and 6), and in no task
+behind by two; no K = 4 task differs by two. The random policy costs +70 to +855
+more than the lookahead Rule at 6 AGVs and +10 to +143 at 10; its algorithm file
+also differs from the Rules' in the decision protocol (uncontested accepts are
+automatic) and in choosing among rule picks, so that gap is not the policy's
+alone. Under the lookahead Rule at 6 AGVs the penalty for failed orders is the
+larger part of J: 8.1, 6.1, 6.5 and 7.4 orders per 100 fail for K = 1, 2, 4 and
+8, a penalty of 61 to 81, beside a mean tardiness of 25.6, 13.9, 21.4 and 39.6.
+
+Step 1u repeats the comparison of step 1q with one entry and one exit port, the
+single load/unload station usual in the literature, at 4 and 6 AGVs. All worlds
+drain. Mean tardiness, road (PIBT) minus `free`, beside the two-port result on
+the same 30 worlds (from step 1t):
+
+| Cells | one port, 4 AGVs | one port, 6 AGVs | two ports, 4 AGVs | two ports, 6 AGVs |
+| --- | ---: | ---: | ---: | ---: |
+| K = 1 | +2.8 ± 0.9 (+8%) | +2.0 ± 0.6 (+8%) | −0.1 ± 0.6 | −0.0 ± 0.5 |
+| K = 2 | +2.7 ± 0.7 (+11%) | +0.3 ± 0.4 | +1.9 ± 0.6 (+9%) | −0.1 ± 0.4 |
+| K = 4 | +10.0 ± 1.2 (+25%) | +1.1 ± 0.5 (+5%) | +8.5 ± 1.5 (+17%) | +1.8 ± 0.5 (+9%) |
+| K = 8 | +34.1 ± 2.3 (+34%) | +3.3 ± 0.6 (+12%) | +36.4 ± 2.7 (+23%) | +6.4 ± 1.0 (+19%) |
+| K = 4, 8 | +22.0 ± 1.6 (+32%) | +2.2 ± 0.4 (+9%) | +22.5 ± 1.9 (+22%) | +4.1 ± 0.6 (+15%) |
+
+With one port the road still differs from the control. At 6 AGVs the difference
+for K = 4 or 8 is smaller than with two ports (by 1.8 ± 0.6), and K = 1 now shows
+one. The two halves of the table have different due dates (step 1s), so they are
+compared here only through road minus control, which is taken within a layout.
+On mean flow time the road arm with one port, against two, is 63.0 ± 3.0 ticks
+faster for K = 8 at 4 AGVs (13.1 ± 1.7 at 6 AGVs) and 22.3 ± 1.4 slower for
+K = 1 at 4 AGVs (14.2 ± 1.0 at 6). On flow time, road minus control at 6 AGVs
+is +4.7, +2.1, +5.5 and +8.7 for K = 1, 2, 4 and 8 with one port and +0.8, +0.6,
++6.0 and +13.2 with two, on control flow times of 336 to 463. The number of
+entry and exit ports is still open.
+
 In `1a-load` the five loads are one matrix axis; tasks `--0001` to `--0005` follow
 the order above. Every other scientific deviation from the scenario file is a
 single-valued matrix axis in the experiment.
@@ -219,7 +473,7 @@ For a local run add `--wandb disabled` and smaller `--evaluation-processes`,
 
 - `smartsom check` passes for every step.
 - Every step has been run once locally on this branch with tracking disabled
-  (2026-11-20/21). Outputs are under `runs/v4/calibration/` and are not committed.
+  (2026-11-20 to 22). Outputs are under `runs/v4/calibration/` and are not committed.
 - `drain_ticks: 5000` is a generous placeholder, not a calibrated deadline. In the
   10-AGV map about 1% of worlds never finish: a few loaded AGVs stop reaching
   their destinations. Those worlds end at the drain deadline.

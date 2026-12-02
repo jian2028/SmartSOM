@@ -102,12 +102,15 @@ class BaseWorkload(Strict):
     }
     repair: TruncatedExponential = TruncatedExponential(scale=60, lower=10, upper=180)
     machine_faults: dict[str, MachineFaults] = Field(default_factory=dict)
+    rework: Literal["none", "scrap_inline", "restart"] = "none"
 
     @model_serializer(mode="wrap")
     def omit_empty_fault_overrides(self, handler):
         data = handler(self)
         if not self.machine_faults:
             data.pop("machine_faults", None)
+        if self.rework == "none":
+            data.pop("rework", None)
         return data
 
     @model_validator(mode="after")
@@ -214,6 +217,8 @@ class LearnerParameters(Strict):
     learning_reward_scale: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     critic_initial_scale: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     initialization: Literal["native"] = "native"
+    # Development: start this role's actor from a scratch-diagnose clone file; critic stays fresh.
+    init_actor: str | None = None
     return_estimator: Literal["episode_return", "gae"] = "episode_return"
     gamma: float = Field(default=1.0, gt=0, le=1)
     gae_lambda: float = Field(default=0.95, ge=0, le=1)
@@ -1350,4 +1355,5 @@ def generate_scenario(factory, workload, seed, condition, drain_ticks):
         seed=seed,
         outages=tuple(outages),
         processing_rounding="ceil",
+        rework=workload.rework,
     )

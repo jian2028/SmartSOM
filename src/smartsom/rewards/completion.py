@@ -18,7 +18,11 @@ class Reward:
         scale,
         truncation_fixed_penalty=0.0,
         truncation_unfinished_weight=0.0,
+        expected_quality=False,
     ):
+        # Development: charge the expected failure increase when an operation starts
+        # instead of the realised failure at shipment (same expectation, less variance).
+        self.expected_quality = bool(expected_quality)
         if orders <= 0 or not isfinite(scale) or scale <= 0:
             raise ValueError("completion reward requires positive orders and scale")
         if any(
@@ -65,7 +69,12 @@ class Reward:
                 + self.tardiness_weight
                 * transition.outcomes["overdue_time"]
                 / self.orders
-                + self.quality_penalty * transition.outcomes["failed"] / self.orders
+                + self.quality_penalty * (
+                    transition.outcomes["expected_failed"]
+                    if self.expected_quality
+                    else transition.outcomes["failed"]
+                )
+                / self.orders
             )
             / self.scale
             - penalty
@@ -100,6 +109,7 @@ def create_reward(
     scale=1000.0,
     truncation_fixed_penalty=0.0,
     truncation_unfinished_weight=0.0,
+    expected_quality=False,
 ):
     return Reward(
         orders=orders,
@@ -109,6 +119,7 @@ def create_reward(
         scale=scale,
         truncation_fixed_penalty=truncation_fixed_penalty,
         truncation_unfinished_weight=truncation_unfinished_weight,
+        expected_quality=expected_quality,
     )
 
 

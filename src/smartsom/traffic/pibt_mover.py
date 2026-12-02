@@ -20,7 +20,11 @@ traffic view becomes one goal cell per vehicle:
 - every other vehicle stays where it is, or leaves a port cell for the nearest
   free road cell (its priority grows while it does), and yields to the first
   group as free agents do in the paper;
-- a vehicle in service does not move this step.
+- a vehicle in service does not move this step;
+- with ``approach_early`` (default off), a vehicle that has a destination which
+  cannot serve it yet heads for the free road cell nearest that destination
+  instead of staying put, so it waits close by without taking a port. It
+  keeps its low priority and so still yields to vehicles that are ready.
 
 The paper leaves two choices open, and both are fixed here without random
 numbers. Equal priorities are ordered by rush cargo, the earlier due date and the
@@ -44,8 +48,11 @@ ACTIONS = {
 
 
 class PibtMover:
-    def __init__(self, routes):
+    def __init__(self, routes, approach_early=False):
+        if not isinstance(approach_early, bool):
+            raise ValueError("approach_early must be true or false")
         self.routes = routes
+        self.approach_early = approach_early
         # Steps since the vehicle last stood on its goal: the paper's priority.
         self.away = {}
 
@@ -79,10 +86,25 @@ class PibtMover:
         for v in order:
             if v in goals:
                 continue
+            owner = vehicles[v]["owner"]
+            if self.approach_early and owner and not vehicles[v]["service"]:
+                distances = routes.distances((current[v],))
+                free = [
+                    c
+                    for c in routes.cells
+                    if c not in port_cells
+                    and occupant.get(c, v) == v
+                    and c in distances
+                ]
+                goals[v] = min(
+                    free,
+                    key=lambda c: (routes.to_owner(c, owner), distances[c], c),
+                    default=current[v],
+                )
+                continue
             if vehicles[v]["service"] or current[v] not in port_cells:
                 goals[v] = current[v]
                 continue
-            owner = vehicles[v]["owner"]
             distances = routes.distances((current[v],))
             free = [
                 c
@@ -173,8 +195,8 @@ class PibtMover:
         }
 
 
-def create_mover(*, routes, seed=0):
-    return PibtMover(routes)
+def create_mover(*, routes, seed=0, approach_early=False):
+    return PibtMover(routes, approach_early=approach_early)
 
 
 create_mover.CONTRACT = "smartsom.mover/v1"

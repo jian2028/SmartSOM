@@ -20,7 +20,7 @@ from smartsom.experiments.control import boundary
 from smartsom.experiments.evidence import write_json
 from smartsom.experiments.resource_guard import check as check_resources
 from smartsom.experiments.resource_guard import guarded
-from smartsom.traffic import build_mover
+from smartsom.traffic import bind_mover, build_mover
 
 CONDITIONS = ("normal", "low", "medium", "high")
 
@@ -315,10 +315,11 @@ def _episode(
     if recording is not None:
         recording.begin(sim)
         recording.recorder.manifest["learning_components"] = options.science_identity()
-    mover = (
+    mover = bind_mover(
+        sim,
         policy.create_mover(protocol.routes, seed)
         if hasattr(policy, "create_mover")
-        else build_mover(options, protocol.routes, seed)
+        else build_mover(options, protocol.routes, seed),
     )
     from smartsom.algorithms.training import TrainingComponents
     from smartsom.domain.training import CommittedAction

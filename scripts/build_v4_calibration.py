@@ -24,6 +24,10 @@ CHOSEN = {
 # Reference point after step 1f: shorter work and a smaller fleet, so that machines
 # and vehicles both matter. Steps 1a-1g keep the values they were run with.
 POINT = {"work": 20, "agvs": 6, "due_scale": 1.5}  # due_scale: step 1h
+# Floor chosen after step 1q, for the steps that follow it: two access points per
+# machine buffer, above and below, and one-cell vertical aisles. Steps up to 1q
+# name their own floors.
+FLOOR = {"ports": "ud", "layout": "mixed"}
 DUE_MIXTURE = ((0.2, 1.5, 2.5), (0.8, 2.0, 3.0))  # V3: (probability, low, high)
 
 BASE_TICKS = 40.0
@@ -107,7 +111,10 @@ def _layouts():
     the corner entry and exit ports and one bottom cell as dead ends. loop is a
     lattice of one-cell lanes with no dead end: three vertical lanes (beside the
     entry strip, between the machine columns, beside the exit strip) and the
-    cross lanes above each machine row and along the bottom.
+    cross lanes above each machine row and along the bottom. mixed keeps every
+    cross aisle and narrows only the three vertical aisles to one cell (x = 1, 6
+    and 12) where they pass a machine row. It blocks some of the access points
+    beside the machine buffers and is meant for the "ud" ports, which drop them all.
     """
     interior = (3, 4, 5, 8, 9, 10)
     comb = {(x, y) for x in interior for y in (2, 5, 8, 11)}
@@ -121,7 +128,14 @@ def _layouts():
         and y not in (0, 3, 6, 9, 11)
         and not (x in interior and y in (1, 4, 7, 10))
     }
-    return {"open": set(), "comb": comb, "lanes": lanes, "loop": loop}
+    mixed = {(x, y) for x in (2, 7, 11) for y in (1, 4, 7, 10)}
+    return {
+        "open": set(),
+        "comb": comb,
+        "lanes": lanes,
+        "loop": loop,
+        "mixed": mixed,
+    }
 
 
 LAYOUTS = _layouts()
@@ -199,8 +213,14 @@ def scenario(k, agvs=10, ports=3, layout="open", io=2):
         factory["ports"] = [
             port for port in factory["ports"] if not port["port_id"].endswith("_down")
         ]
+    elif ports == "ud":
+        # Above and below the buffer, one on each cross aisle beside its machine
+        # row. The access point beside the buffer, away from its machine, goes.
+        factory["ports"] = [
+            port for port in factory["ports"] if not port["port_id"].endswith("_side")
+        ]
     elif ports != 3:
-        raise ValueError("ports per machine buffer must be 1, 2 or 3")
+        raise ValueError("ports per machine buffer must be 1, 2, 3 or 'ud'")
     if io != 2:
         # Entry and exit ports along the two side aisles instead of the two corners
         # of each: one mid-height port per side, or the corners plus one or two
@@ -780,6 +800,167 @@ def build():
                 **(pibt if mover == "pibt" else claim),
             },
             seeds=30,
+        )
+    # 1o: two access points per machine buffer, one above and one below, under
+    # PIBT and the lookahead Rule at the reference fleet, in every cell: on the
+    # open floor (vertical aisles two cells wide) and on the mixed floor (vertical
+    # aisles one cell wide); the cross aisles are the same on both. The
+    # three-access-point open floor under PIBT is step 1n.
+    for (k, condition), layout in product(
+        product(GROUPS, ("normal", "low", "medium")), ("open", "mixed")
+    ):
+        scene, data = scenario(k, POINT["agvs"], ports="ud", layout=layout)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1o-updown",
+            f"k{k}-{condition}/{layout}-agv{POINT['agvs']:02d}-pud-io2-pibt",
+            scene=scene,
+            algorithm="v4/small/rule-lookahead",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **pibt,
+            },
+            seeds=30,
+        )
+    # 1p: does the effect of the vertical-aisle width in step 1o depend on the
+    # fleet? The same two floors and settings with 4, 8 and 10 vehicles; the
+    # 6-vehicle arms are step 1o.
+    for (k, condition), layout, agvs in product(
+        product(GROUPS, ("normal", "low", "medium")), ("open", "mixed"), (4, 8, 10)
+    ):
+        scene, data = scenario(k, agvs, ports="ud", layout=layout)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1p-fleet",
+            f"k{k}-{condition}/{layout}-agv{agvs:02d}-pud-io2-pibt",
+            scene=scene,
+            algorithm="v4/small/rule-lookahead",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **pibt,
+            },
+            seeds=30,
+        )
+
+    # 1q: the same floors and fleets without vehicle interference (ADR 0087), the
+    # transport model of a travel-time matrix. Compared per world with the PIBT
+    # entries of 1o and 1p it measures what the real road adds.
+    def mover_axes(mover):
+        """Matrix axes of a traffic arm: pibt, free or free-early."""
+        if mover == "pibt":
+            return pibt
+        return {
+            "algorithm.traffic.mover.target": [
+                "smartsom.traffic.free_mover.create_mover"
+            ],
+            **(
+                {"algorithm.traffic.mover.params.approach_early": [True]}
+                if mover == "free-early"
+                else {}
+            ),
+        }
+
+    for (k, condition), layout, agvs, mover in product(
+        product(GROUPS, ("normal", "low", "medium")),
+        ("open", "mixed"),
+        (4, 6, 8, 10),
+        ("free", "free-early"),
+    ):
+        scene, data = scenario(k, agvs, ports="ud", layout=layout)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1q-matrix",
+            f"k{k}-{condition}/{layout}-agv{agvs:02d}-pud-io2-{mover}",
+            scene=scene,
+            algorithm="v4/small/rule-lookahead",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **mover_axes(mover),
+            },
+            seeds=30,
+        )
+    # 1r: on the chosen floor under PIBT, the combined Rule and the random rule
+    # policy at every fleet; the lookahead Rule's entries are those of 1o and 1p.
+    # Decides the rule baseline and shows the headroom between the rules.
+    cells = tuple(product(GROUPS, ("normal", "low", "medium")))
+    for (k, condition), agvs, entry in product(
+        cells, (4, 6, 8, 10), ("rule-combined", "random")
+    ):
+        scene, data = scenario(k, agvs, **FLOOR)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1r-rules",
+            f"k{k}-{condition}/{FLOOR['layout']}-agv{agvs:02d}-pud-io2-pibt-{entry}",
+            scene=scene,
+            algorithm=f"v3/small/{POLICIES[entry]}",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **pibt,
+            },
+            seeds=30,
+        )
+    # 1s: one or four entry and exit ports on the chosen floor at the reference
+    # fleet; two is the 1o entry.
+    for (k, condition), io in product(cells, (1, 4)):
+        scene, data = scenario(k, POINT["agvs"], io=io, **FLOOR)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            "1s-io",
+            f"k{k}-{condition}/{FLOOR['layout']}-agv{POINT['agvs']:02d}-pud-io{io}-pibt",
+            scene=scene,
+            algorithm="v4/small/rule-lookahead",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **pibt,
+            },
+            seeds=30,
+        )
+    # 1t: step 1q's comparison on the chosen floor again with 100 worlds per task
+    # (the first 30 are those of 1q), at 4 and 6 AGVs.
+    # 1u: the same with one entry and one exit port, the usual single load/unload
+    # station. Does the road still differ from the travel-time matrix there?
+    for (step, io, seeds), (k, condition), agvs, mover in product(
+        (("1t-confirm", 2, 100), ("1u-io1-matrix", 1, 30)),
+        cells,
+        (4, 6),
+        ("pibt", "free", "free-early"),
+    ):
+        scene, data = scenario(k, agvs, io=io, **FLOOR)
+        write_yaml(ROOT / f"configs/scenarios/v4/small-{scene}.yaml", data)
+        experiment(
+            step,
+            f"k{k}-{condition}/{FLOOR['layout']}-agv{agvs:02d}-pud-io{io}-{mover}",
+            scene=scene,
+            algorithm="v4/small/rule-lookahead",
+            condition=condition,
+            matrix={
+                **timescale_axes(
+                    POINT["work"], condition, due_scale=POINT["due_scale"]
+                ),
+                **capacity_axes(CHOSEN["capacity"]),
+                **mover_axes(mover),
+            },
+            seeds=seeds,
         )
     # 1e: does the rule ranking survive doubling the order count?
     for orders, entry in product(

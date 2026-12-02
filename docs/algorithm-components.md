@@ -92,6 +92,19 @@ simulator. A floor with dead-end port cells is outside that condition, and PIBT
 does not drain it either.
 As with `claim_resting_ports`, every arm of one comparison must use the same mover.
 
+`smartsom.traffic.free_mover.create_mover` is not a traffic rule but a control
+([ADR 0087](decisions/0087-interference-free-traffic-control.md)). Its vehicles
+drive shortest paths, stand on the same cell and pass through each other, which
+is the transport model of a travel-time matrix built from the same floor. Service
+times, buffers and reservations are unchanged; a port has no queue. It is the one
+mover that makes the physics accept shared cells, and it is selected only to
+measure what the road adds in the same worlds. Besides blocking and the port
+queue, the comparison includes two rules the control lacks: a vehicle that is
+not served stays on a port, and every vehicle takes the nearest port of its
+destination. By default a vehicle moves only while its destination can serve it,
+as the grid movers do; `approach_early: true` (a YAML boolean) lets it set off as
+soon as it has a destination and wait on the port.
+
 Changing `pre.accept.allow_stop` or `post.accept.allow_stop` creates an action-space
 ablation, not a new learner file. STOP ends the current acceptance loop. It does
 not delay service by a tick. No legal candidate means natural waiting regardless

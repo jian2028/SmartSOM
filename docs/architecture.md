@@ -9,8 +9,10 @@ verification, hosted CI and formal experiment results are distinct evidence.
 ProductionSimulator and PhysicalServices own workpieces, machines, AGVs, buffers,
 faults and physical time. BaseProtocol implements application/acceptance/service;
 CentralControl provides direct processing/transport assignments and ADVANCE.
-Both use the same physical core and traffic mover. Semantic entity/action IDs,
-capacity reservations and legal-candidate checks remain authoritative.
+Both use the same physical core and traffic mover. The core keeps one vehicle per
+cell except under the interference-free control of ADR 0087. Semantic
+entity/action IDs, capacity reservations and legal-candidate checks remain
+authoritative.
 
 ## Public information and components
 

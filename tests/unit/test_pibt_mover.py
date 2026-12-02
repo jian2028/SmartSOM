@@ -433,3 +433,31 @@ def test_every_vehicle_visits_its_fixed_goal_within_the_published_bound(seed):
     diameter = max(max(routes.distances((c,)).values()) for c in routes.cells)
     seen = visited_goals(PibtMover(routes), vehicles, goals, diameter * count)
     assert seen == set(goals)
+
+
+def test_approach_early_waits_on_the_free_road_cell_nearest_the_destination():
+    routes = grid_routes({"m": [(4, 0)], "other": [(0, 2)]}, 5, 3)
+    waiting = {**IDLE, "cell": (0, 0), "owner": "m"}
+    vehicles = {"w": dict(waiting)}
+    for tick in range(10):
+        step(PibtMover(routes), vehicles, tick)
+    assert vehicles["w"]["cell"] == (0, 0)
+    mover = create_mover(routes=routes, approach_early=True)
+    vehicles = {"w": dict(waiting)}
+    for tick in range(10):
+        step(mover, vehicles, tick)
+    # Next to the port, never on it nor on another destination's port.
+    assert vehicles["w"]["cell"] in ((3, 0), (4, 1))
+    with pytest.raises(ValueError, match="approach_early"):
+        create_mover(routes=routes, approach_early="false")
+
+
+def test_an_early_vehicle_yields_the_way_to_a_ready_one():
+    routes = ring({"m": [(2, 0)], "src": [(0, 2)]})
+    vehicles = {
+        "early": {**IDLE, "cell": (1, 0), "owner": "m"},
+        "ready": heading((0, 0), "m"),
+    }
+    mover = PibtMover(routes, approach_early=True)
+    assert visited_goals(mover, vehicles, {"ready": (2, 0)}, 12) == {"ready"}
+    assert vehicles["early"]["cell"] != (2, 0) or vehicles["ready"]["cell"] == (2, 0)

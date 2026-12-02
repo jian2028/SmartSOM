@@ -3,7 +3,7 @@
 from smartsom.engine.central_control import ADVANCE, CentralControl
 from smartsom.engine.production import ProductionSimulator
 from smartsom.engine.public_facts import public_facts
-from smartsom.traffic import build_mover
+from smartsom.traffic import bind_mover, build_mover
 
 
 class CentralEnvironment:
@@ -11,7 +11,9 @@ class CentralEnvironment:
         self.core = ProductionSimulator(scenario, contract="base")
         self.core.protocol.configure(options)
         self.control = CentralControl(self.core)
-        self.mover = build_mover(options, self.core.protocol.routes)
+        self.mover = bind_mover(
+            self.core, build_mover(options, self.core.protocol.routes)
+        )
 
     def observation(self):
         return public_facts(self.core)

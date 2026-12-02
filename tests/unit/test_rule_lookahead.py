@@ -1,5 +1,6 @@
 """Lookahead Rule: the combined Rule that does not load a job with nowhere to go."""
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -151,6 +152,100 @@ def test_machine_decision_is_the_combined_rule():
         },
     )
     assert create_policy().choose(request) == CombinedRule().choose(request)
+
+
+@pytest.mark.parametrize("mode", ["slow", "normal", "fast"])
+def test_a_fixed_mode_keeps_the_rules_job_and_changes_only_the_mode(mode):
+    jobs = {
+        "late": {"due_ticks": 5, "normal_ticks": 10, "remaining_normal_ticks": 100},
+        "early": {"due_ticks": 900, "normal_ticks": 10, "remaining_normal_ticks": 10},
+    }
+    candidates = tuple(
+        BaseCandidate(f"{job}:{m}", (job, m))
+        for job in jobs
+        for m in ("slow", "normal", "fast")
+    )
+    request = BaseDecision(
+        0,
+        "machine",
+        "machine_00",
+        "process",
+        candidates,
+        inputs={
+            "machine_jobs": jobs,
+            "candidates": {c.identity: {"nominal_duration": 10} for c in candidates},
+        },
+    )
+    assert create_policy().choose(request) == ("late", "fast")
+    assert create_policy(mode=mode).choose(request) == ("late", mode)
+    # Where the fixed mode is not offered the Rule's own choice stands.
+    offered = replace(
+        request, candidates=tuple(c for c in candidates if c.action[1] != mode)
+    )
+    assert create_policy(mode=mode).choose(offered) == create_policy().choose(offered)
+
+
+def mode_request(due, work, queue=1):
+    jobs = {
+        f"j{i}": {
+            "due_ticks": due + i,
+            "normal_ticks": 10,
+            "remaining_normal_ticks": work,
+        }
+        for i in range(queue)
+    }
+    candidates = tuple(
+        BaseCandidate(f"{job}:{m}", (job, m))
+        for job in jobs
+        for m in ("slow", "normal", "fast")
+    )
+    return BaseDecision(
+        0,
+        "machine",
+        "machine_00",
+        "process",
+        candidates,
+        inputs={
+            "machine_jobs": jobs,
+            "candidates": {c.identity: {"nominal_duration": 10} for c in candidates},
+        },
+    )
+
+
+@pytest.mark.parametrize("due", [-5, 99, 100, 119, 120, 121, 400])
+def test_the_default_mode_rule_is_the_rules_own_mode(due):
+    request = mode_request(due, 100)
+    assert create_policy(mode_rule={}).choose(request) == create_policy().choose(
+        request
+    )
+
+
+def test_mode_thresholds_on_slack_queue_and_the_slow_switch():
+    choose = lambda request, **rule: create_policy(mode_rule=rule).choose(request)  # noqa: E731
+    # Time to due 150 on 100 of work: slow for the Rule.
+    assert choose(mode_request(150, 100)) == ("j0", "slow")
+    assert choose(mode_request(150, 100), fast_cr=2.0) == ("j0", "fast")
+    assert choose(mode_request(150, 100), normal_cr=2.0) == ("j0", "normal")
+    assert choose(mode_request(150, 100), slow=False) == ("j0", "normal")
+    # The queue is the number of jobs the machine can choose from.
+    assert choose(mode_request(150, 100, 3), fast_queue=3) == ("j0", "fast")
+    assert choose(mode_request(150, 100, 2), fast_queue=3) == ("j0", "slow")
+    assert choose(mode_request(150, 100, 2), fast_queue=3, normal_queue=2) == (
+        "j0",
+        "normal",
+    )
+
+
+def test_mode_rule_rejects_unknown_keys_and_a_fixed_mode_together():
+    with pytest.raises(ValueError, match="mode_rule"):
+        create_policy(mode_rule={"fast": 2})
+    with pytest.raises(ValueError, match="mode_rule"):
+        create_policy(mode="fast", mode_rule={})
+
+
+def test_a_fixed_mode_must_be_a_known_mode():
+    with pytest.raises(ValueError, match="unknown processing mode"):
+        create_policy(mode="turbo")
 
 
 def test_centralized_control_is_rejected():
@@ -352,3 +447,258 @@ def test_authoring_only_changes_the_rule_components_and_allows_waiting():
     old["production"] = new["production"]
     old["decision_protocol"]["dispatcher"]["pickup"]["allow_empty_wait"] = True
     assert old == new
+
+
+def context_request(due, work, queue=1, *, wip=0, post=0, down=None, busy=0):
+    request = mode_request(due, work, queue)
+    context = {
+        "fleet_busy": busy,
+        "wip": wip,
+        "post_backlog": post,
+        "downstream": {job: down for job in request.inputs["machine_jobs"]},
+    }
+    return replace(request, inputs={**request.inputs, "machine_context": context})
+
+
+def test_context_keys_are_off_by_default_and_ignore_the_context():
+    full = {"load": 4, "capacity": 4, "starved": False}
+    request = context_request(150, 100, 3, wip=99, post=9, down=full)
+    assert create_policy(mode_rule={"fast_queue": 3}).choose(request) == ("j0", "fast")
+
+
+def test_a_full_next_machine_or_post_backlog_caps_the_mode_at_normal():
+    choose = lambda request, **rule: create_policy(mode_rule=rule).choose(request)  # noqa: E731
+    near_full = {"load": 3, "capacity": 4, "starved": False}
+    request = context_request(150, 100, 3, down=near_full)
+    assert choose(request, fast_queue=3, downstream_full=1) == ("j0", "slow")
+    assert choose(request, fast_queue=3, downstream_full=0) == ("j0", "fast")
+    late = context_request(50, 100, 1, down=near_full)
+    assert choose(late, downstream_full=1) == ("j0", "normal")
+    assert choose(context_request(50, 100, 1, post=3), post_backlog=3) == (
+        "j0",
+        "normal",
+    )
+    assert choose(context_request(50, 100, 1, post=2), post_backlog=3) == ("j0", "fast")
+    # The exit has no next machine and never caps.
+    exit_job = context_request(50, 100, 1, down=None)
+    assert choose(exit_job, downstream_full=1) == ("j0", "fast")
+
+
+def test_a_starved_next_machine_or_high_wip_rushes_unless_capped():
+    choose = lambda request, **rule: create_policy(mode_rule=rule).choose(request)  # noqa: E731
+    starved = {"load": 0, "capacity": 4, "starved": True}
+    assert choose(context_request(150, 100, down=starved), downstream_starved=True) == (
+        "j0",
+        "fast",
+    )
+    assert choose(context_request(150, 100, wip=20), wip_fast=20) == ("j0", "fast")
+    assert choose(context_request(150, 100, wip=19), wip_fast=20) == ("j0", "slow")
+    capped = context_request(150, 100, wip=20, post=5)
+    assert choose(capped, wip_fast=20, post_backlog=5) == ("j0", "slow")
+
+
+def anticipate_request(rows):
+    request = pickup_request({k: v[:3] for k, v in rows.items()})
+    values = request.inputs["candidates"]
+    for name, (_, _, _, ready_in) in rows.items():
+        values[name].update(ready_in=ready_in, travel=values[name]["distance"])
+    return request
+
+
+def test_anticipate_picks_the_source_that_finishes_soonest_after_arrival():
+    # near finishes 20 ticks after arrival; far is done by the time we get there.
+    request = anticipate_request(
+        {"near": (2, 0, 0, 22), "far": (6, 0, 0, 5), "idle": (1, 0, 0, None)}
+    )
+    assert create_policy().choose(request) == ("idle",)
+    assert create_policy(anticipate=True).choose(request) == ("far",)
+    # A deliverable source still comes first.
+    request = anticipate_request({"ok": (9, 1, 1, None), "soon": (1, 0, 0, 0)})
+    assert create_policy(anticipate=True).choose(request) == ("ok",)
+    with pytest.raises(ValueError, match="anticipate"):
+        create_policy(anticipate="true")
+
+
+def test_a_busy_fleet_turns_off_the_fast_triggers():
+    choose = lambda request, **rule: create_policy(mode_rule=rule).choose(request)  # noqa: E731
+    assert choose(context_request(150, 100, 3, busy=5), fast_queue=3, fleet_busy=5) == (
+        "j0",
+        "slow",
+    )
+    assert choose(context_request(150, 100, 3, busy=4), fast_queue=3, fleet_busy=5) == (
+        "j0",
+        "fast",
+    )
+    late = context_request(50, 100, 1, busy=6, wip=40)
+    assert choose(late, fleet_busy=5, wip_fast=20) == ("j0", "normal")
+
+
+def position_request(done, queue=1, due=150, work=100):
+    request = mode_request(due, work, queue)
+    for row in request.inputs["machine_jobs"].values():
+        row["done_steps"] = done
+    return request
+
+
+def test_fast_until_rushes_early_operations_only():
+    choose = lambda request, **rule: create_policy(mode_rule=rule).choose(request)  # noqa: E731
+    assert choose(position_request(1), fast_until=2) == ("j0", "fast")
+    assert choose(position_request(2), fast_until=2) == ("j0", "slow")
+    assert choose(position_request(2), fast_until=2, normal_queue=1) == ("j0", "normal")
+
+
+def test_no_fast_from_turns_off_every_fast_trigger_late():
+    choose = lambda request, **rule: create_policy(mode_rule=rule).choose(request)  # noqa: E731
+    rule = {"fast_queue": 2, "normal_queue": 1, "no_fast_from": 2}
+    assert choose(position_request(1, 2), **rule) == ("j0", "fast")
+    assert choose(position_request(2, 2), **rule) == ("j0", "normal")
+    late = position_request(3, 1, due=50)
+    assert choose(late, no_fast_from=3) == ("j0", "normal")
+    assert choose(position_request(0), fast_until=1, no_fast_from=0) == ("j0", "slow")
+
+
+def test_slow_from_overrides_the_queue_triggers_within_slow_max_queue():
+    choose = lambda request, **rule: create_policy(mode_rule=rule).choose(request)  # noqa: E731
+    base = {"fast_queue": 2, "normal_queue": 1}
+    assert choose(position_request(3, 3, due=10), **base, slow_from=3) == ("j0", "slow")
+    assert choose(position_request(2, 3), **base, slow_from=3) == ("j0", "fast")
+    # slow_max_queue counts the other jobs waiting at the machine.
+    assert choose(position_request(3, 1), **base, slow_from=3, slow_max_queue=0) == (
+        "j0",
+        "slow",
+    )
+    assert choose(position_request(3, 2), **base, slow_from=3, slow_max_queue=0) == (
+        "j0",
+        "fast",
+    )
+    assert choose(position_request(3, 2), **base, slow_from=3, slow_max_queue=1) == (
+        "j0",
+        "slow",
+    )
+
+
+def test_position_keys_are_off_by_default():
+    request = position_request(4, 2)
+    rule = {"fast_queue": 2, "normal_queue": 1}
+    assert create_policy(mode_rule=rule).choose(request) == ("j0", "fast")
+
+
+def test_nearest_pickup_option_is_the_combined_pickup_and_loading():
+    request = pickup_request({"near": (1, 2, 0), "far": (9, 1, 1)})
+    assert create_policy(pickup="nearest").choose(request) == ("near",)
+    candidates = (
+        BaseCandidate("load:urgent:agv", ("urgent", "agv")),
+        BaseCandidate("load:later:agv", ("later", "agv")),
+    )
+    values = {
+        "load:urgent:agv": {"due_slack": 1, "deliverable": False},
+        "load:later:agv": {"due_slack": 5, "deliverable": True},
+    }
+    load = BaseDecision(
+        0, "post", "post", "service", candidates, inputs={"candidates": values}
+    )
+    assert create_policy(pickup="nearest").choose(load) == ("urgent", "agv")
+    assert create_policy().choose(load) == ("later", "agv")
+
+
+def delivery_request(rows):
+    candidates = tuple(BaseCandidate(name, (name,)) for name in rows)
+    values = {
+        name: {"distance": d, "ready_count": r, "destination_load": load}
+        for name, (d, r, load) in rows.items()
+    }
+    return BaseDecision(
+        0, "dispatcher", "agv", "delivery", candidates, inputs={"candidates": values}
+    )
+
+
+def test_delivery_options_pick_the_nearest_or_the_least_loaded_destination():
+    request = delivery_request({"near": (1, 0.2, 3), "far": (2, 0.0, 1)})
+    assert create_policy(delivery="nearest").choose(request) == ("near",)
+    assert create_policy(delivery="least_loaded").choose(request) == ("far",)
+    assert create_policy().choose(request) == CombinedRule().choose(request)
+    tie = delivery_request({"b": (2, 0, 1), "a": (1, 0, 1)})
+    assert create_policy(delivery="least_loaded").choose(tie) == ("a",)
+
+
+def sequence_request(downstream, terminal=()):
+    jobs = {
+        j: {"due_ticks": due, "normal_ticks": 10, "remaining_normal_ticks": 10}
+        for j, due in zip(downstream, (1, 2, 3, 4))
+    }
+    candidates = tuple(
+        BaseCandidate(f"{j}:{m}", (j, m)) for j in jobs for m in ("normal", "fast")
+    )
+    return BaseDecision(
+        0,
+        "machine",
+        "m",
+        "process",
+        candidates,
+        inputs={
+            "machine_jobs": jobs,
+            "machine_context": {
+                "downstream": downstream,
+                "terminal": {j: j in terminal for j in jobs},
+            },
+            "candidates": {c.identity: {"nominal_duration": 1} for c in candidates},
+        },
+    )
+
+
+def test_downstream_sequencing_prefers_room_then_starved_then_load_then_due():
+    full = {"load": 4, "capacity": 4, "starved": False}
+    busy = {"load": 2, "capacity": 4, "starved": False}
+    idle = {"load": 0, "capacity": 4, "starved": True}
+    policy = create_policy(sequence="downstream", mode="normal")
+    request = sequence_request({"edd": full, "b": busy, "c": idle})
+    assert policy.choose(request) == ("c", "normal")
+    assert create_policy(mode="normal").choose(request) == ("edd", "normal")
+    request = sequence_request({"edd": full, "b": busy, "down": None})
+    assert policy.choose(request) == ("b", "normal")
+    request = sequence_request({"edd": full, "last": None}, terminal=("last",))
+    assert policy.choose(request) == ("last", "normal")
+    unmoded = create_policy(sequence="downstream")
+    assert unmoded.choose(sequence_request({"a": busy, "b": idle})) == ("b", "normal")
+
+
+def test_information_value_options_reject_unknown_values():
+    for key in ("pickup", "delivery", "sequence"):
+        with pytest.raises(ValueError):
+            create_policy(**{key: "other"})
+
+
+def test_delivery_destination_load_counts_pre_inbound_and_a_busy_machine(
+    monkeypatch,
+):
+    world = SimpleNamespace(
+        station={"m1_pre": "m1", "m2_pre": "m2"},
+        inventory=lambda owner: {"m1_pre": ("x",), "m2_pre": ()}[owner],
+        commitments=lambda owner: {"m1_pre": ("v",), "m2_pre": ()}[owner],
+        machine_state={"m1": {"status": "IDLE"}, "m2": {"status": "PROCESSING"}},
+    )
+    request = BaseDecision(
+        0,
+        "dispatcher",
+        "agv",
+        "delivery",
+        tuple(BaseCandidate(o, (o,)) for o in ("m1_pre", "m2_pre", "output")),
+    )
+    import smartsom.observations.rule_lookahead as module
+
+    monkeypatch.setattr(
+        module,
+        "create_combined_observation",
+        lambda: (
+            lambda facts, request: {
+                "candidates": {c.identity: {} for c in request.candidates}
+            }
+        ),
+    )
+    rows = module.create_observation(context=True)(world, request)["candidates"]
+    assert {k: v["destination_load"] for k, v in rows.items()} == {
+        "m1_pre": 2,
+        "m2_pre": 1,
+        "output": 0,
+    }
+    assert module.create_observation()(world, request)["candidates"]["m1_pre"] == {}

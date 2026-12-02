@@ -174,6 +174,8 @@ class ProductionScenario:
     quality_samples: tuple[QualitySample, ...] = ()
     quality_probability_visibility: Literal["public", "hidden"] = "public"
     processing_rounding: Literal["half_up", "ceil"] = "half_up"
+    # Development: physical consequence of a defect (none = latent until shipping).
+    rework: Literal["none", "scrap_inline", "restart"] = "none"
 
     def __post_init__(self):
         if not isinstance(self.factory, FactoryDesign):
@@ -206,6 +208,8 @@ class ProductionScenario:
             raise ValueError("quality_probability_visibility must be public or hidden")
         if self.processing_rounding not in ("half_up", "ceil"):
             raise ValueError("unknown processing rounding")
+        if self.rework not in ("none", "scrap_inline", "restart"):
+            raise ValueError("unknown rework design")
         if self.mode not in ("static", "dynamic", "finite"):
             raise ValueError("mode must be static, dynamic or finite")
         for name in ("tick_limit", "reward_time_scale"):
