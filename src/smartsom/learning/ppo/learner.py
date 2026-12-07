@@ -49,12 +49,20 @@ class BasePPO:
             path = getattr(self.ownership.options[group], "init_actor", None)
             if path:
                 saved = torch.load(path, weights_only=False)
-                actor = {k: v for k, v in saved["state"].items() if not k.startswith("critic")}
+                actor = {
+                    k: v
+                    for k, v in saved["state"].items()
+                    if not k.startswith("critic")
+                }
                 for key in self.ownership.keys[group]:
                     if key != saved["key"]:
                         continue
-                    missing, unexpected = self.models[key].load_state_dict(actor, strict=False)
-                    assert not unexpected and all(k.startswith("critic") for k in missing), (key, missing, unexpected)
+                    missing, unexpected = self.models[key].load_state_dict(
+                        actor, strict=False
+                    )
+                    assert not unexpected and all(
+                        k.startswith("critic") for k in missing
+                    ), (key, missing, unexpected)
         self.optimizers = {
             key: torch.optim.Adam(
                 self.models[key].parameters(),

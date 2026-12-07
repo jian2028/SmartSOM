@@ -69,7 +69,8 @@ class Reward:
                 + self.tardiness_weight
                 * transition.outcomes["overdue_time"]
                 / self.orders
-                + self.quality_penalty * (
+                + self.quality_penalty
+                * (
                     transition.outcomes["expected_failed"]
                     if self.expected_quality
                     else transition.outcomes["failed"]
