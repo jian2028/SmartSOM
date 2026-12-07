@@ -315,13 +315,17 @@ def social_relations(v, request, candidate, *, ordered=False):
 
 
 def create_observation(
-    *, social_enabled=None, social=None, extension_rule=None, peer=None
+    *, social_enabled=None, social=None, extension_rule=None, peer=None, direct=False
 ):
     """``extension_rule`` names one custom rule outside the catalog.
 
     Its candidates carry an all-zero rule code, so the candidate width and the
-    codes of the catalog rules stay what they are without it.
+    codes of the catalog rules stay what they are without it. ``direct`` accepts
+    requests without rule projection (direct action mode); their physical
+    candidates carry the same all-zero rule code.
     """
+    if not isinstance(direct, bool):
+        raise ValueError("direct must be a bool")
     if peer not in (None, "none", "full", "cand", "dest"):
         raise ValueError("peer must be none, full, cand or dest")
     hide_fields, hide_extra = peer in ("none", "dest"), peer in ("none", "cand")
@@ -338,7 +342,7 @@ def create_observation(
         v = view(facts)
         point = request.group + "." + request.stage
         rules = CATALOG[point]
-        if request.rule_audit is None:
+        if request.rule_audit is None and not direct:
             raise ValueError("V2 observation requires explicit rule projection")
         # Service pairing is derived from the original legal pairs, retained by
         # the rule component in this same callback's local cache.
@@ -347,8 +351,11 @@ def create_observation(
         )
         rows, modes, relations = [], [], []
         for candidate in request.candidates:
-            rule = request.rule_audit["rules"][candidate.identity]["rule"]
-            if rule in extensions:
+            if request.rule_audit is None:
+                code = None
+            elif (
+                rule := request.rule_audit["rules"][candidate.identity]["rule"]
+            ) in extensions:
                 code = None
             else:
                 prefix = "v2_"

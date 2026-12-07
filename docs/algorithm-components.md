@@ -264,6 +264,12 @@ rule codes retain their catalog identity. STOP/WAIT permissions stay in
 `decision_protocol` and are never merged with ordinary rules. A subset with no
 available representative and no enabled special action raises an actionable error.
 
+The V2 observation (`smartsom.representations.v2.observation.create_observation`)
+otherwise requires rule projection. With `params: {direct: true}` it also accepts
+decision points whose action mode is `direct`; their physical candidates carry an
+all-zero rule code, so the candidate width equals the rules-mode width. This is
+development evidence, not a supported roadmap capability.
+
 Custom rule declarations use `custom_rules.NAME: {path, factory, source_root}`,
 with `NAME` explicitly included in a role/stage subset. The factory declares
 `CONTRACT = "smartsom.rule/v1"` and returns a deterministic stateless callable
