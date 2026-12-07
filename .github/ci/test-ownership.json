@@ -20,6 +20,13 @@
         "tests/integration/test_batch_cleanup_lifecycle.py",
         "tests/test_package_import.py",
         "tests/unit/test_algorithm_components.py",
+        "tests/unit/test_rule_combined.py",
+        "tests/unit/test_rule_lookahead.py",
+        "tests/unit/test_rework.py",
+        "tests/unit/test_v4_menu_rule.py",
+        "tests/unit/test_v5_scenarios.py",
+        "tests/unit/test_pibt_mover.py",
+        "tests/unit/test_free_mover.py",
         "tests/unit/test_base_reservations.py",
         "tests/unit/test_batch_append_ownership.py",
         "tests/unit/test_batch_cleanup.py",
@@ -78,7 +85,8 @@
         "tests/unit/test_task_performance.py",
         "tests/unit/test_trace_cursor.py",
         "tests/unit/test_transport.py",
-        "tests/unit/test_resource_guard.py"
+        "tests/unit/test_resource_guard.py",
+        "tests/unit/test_validation_test_panels.py"
       ],
       "primary": true,
       "allow_skips": {
@@ -155,7 +163,9 @@
         "tests/integration/test_controller_comparison.py",
         "tests/integration/test_training_components.py",
         "tests/integration/test_e1a_network.py",
-        "tests/integration/test_training_sampling_controls.py"
+        "tests/integration/test_training_sampling_controls.py",
+        "tests/integration/test_v3_completion.py",
+        "tests/integration/test_v4_dispatcher_menu.py"
       ],
       "primary": true,
       "allow_skips": {}
@@ -241,7 +251,8 @@
         "tests/integration/test_network_ownership.py",
         "tests/integration/test_ppo_stability_options.py",
         "tests/integration/test_research_nodes.py",
-        "tests/integration/test_v2_components.py"
+        "tests/integration/test_v2_components.py",
+        "tests/integration/test_implicit_social_fusion.py"
       ],
       "primary": true,
       "allow_skips": {}

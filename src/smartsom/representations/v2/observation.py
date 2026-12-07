@@ -3,6 +3,7 @@
 from smartsom.domain.public_facts import freeze
 from smartsom.representations.v2.facts import view
 from smartsom.representations.v2.rules import CATALOG
+from smartsom.representations.v2.social_config import social_config
 
 SCHEMA = "smartsom.v2.rule-observation/v1"
 CONTEXT = {
@@ -24,6 +25,59 @@ FEATURES = {
     "post.service": 6,
     "input.service": 6,
 }
+
+
+# Optional peer layout (development): ``peer`` "none" zeroes these candidate
+# fields (machine and buffer state of other agents), "full" keeps them; either
+# appends PEER_EXTRA destination fields to pickup candidates ("none": zeros).
+# Partial layouts: "cand" keeps PEER_FIELDS and zeroes the destination fields,
+# "dest" keeps the destination fields and zeroes PEER_FIELDS.
+PEER_FIELDS = {
+    "dispatcher.pickup": (11, 12, 13, 14, 15),
+    "dispatcher.delivery": (4, 5, 6, 7, 8, 11, 12),
+}
+PEER_EXTRA = {"dispatcher.pickup": 5}
+
+
+def width(point, peer=None):
+    return FEATURES[point] + (PEER_EXTRA.get(point, 0) if peer else 0)
+
+
+def pickup_destinations(v, source):
+    """Room and state of the machines the ready loads at ``source`` go to next."""
+    from smartsom.observations.rule_lookahead import open_stations
+
+    f = v.f
+    ready = f.ready(source)
+    if not ready:
+        return (0.0,) * 5
+    open_ = [open_stations(f, j) for j in ready]
+    deliverable = [s is None or bool(s) for s in open_]
+    loads, starved, dead = [], False, 0
+    for job in ready:
+        row = f.jobs[job]
+        steps = f.demands[row["demand"]].steps
+        if row["step"] >= len(steps):
+            continue
+        operation = steps[row["step"]].operation_type
+        eligible = [
+            m for m, spec in f.machines.items() if operation in spec.operation_types
+        ]
+        up = [m for m in eligible if not f.machine_state[m]["down"]]
+        dead += not up
+        for m in up:
+            pre = f.pre[m]
+            busy = f.machine_state[m]["status"] != "IDLE"
+            load = len(f.inventory(pre)) + len(f.commitments(pre))
+            loads.append((load + busy) / (v.capacity(pre) + 1))
+            starved |= load == 0 and not busy
+    return (
+        _mean([float(d) for d in deliverable]),
+        float(any(deliverable)),
+        min(loads, default=0.0),
+        float(starved),
+        dead / len(ready),
+    )
 
 
 def _mean(values):
@@ -203,36 +257,46 @@ def candidate_values(v, request, candidate, physical):
     )
 
 
-def relation(v, job, machine=None):
+def relation(v, job, machine=None, *, ordered=False):
     stations, terminal = v.next_stations(job, machine)
+    if ordered:
+        stations = sorted(stations)
     return {"peers": tuple(v.station(m) for m in stations), "terminal": float(terminal)}
 
 
-def social(v, request, candidate):
+def social_relations(v, request, candidate, *, ordered=False):
     f, action = v.f, candidate.action
     if request.group == "dispatcher":
+        vehicles = v.vehicles(action[0])
+        if ordered:
+            vehicles = sorted(vehicles, key=lambda row: row[0])
         peers = tuple(
             (float(arrived), distance / v.distance, wait / v.time)
-            for vehicle, arrived, distance, wait in v.vehicles(action[0])
+            for vehicle, arrived, distance, wait in vehicles
             if vehicle != request.owner
         )
         return {"peers": peers}
     if request.group == "machine":
-        return {"downstream": relation(v, action[0], request.owner)}
+        return {"downstream": relation(v, action[0], request.owner, ordered=ordered)}
     if request.group == "pre":
         job = f.agvs[action[0]]["job"]
         machine = f.station[request.owner]
-        result = {"downstream": relation(v, job, machine)}
+        result = {"downstream": relation(v, job, machine, ordered=ordered)}
         if request.stage == "accept":
             alternatives, _ = v.next_stations(job)
+            if ordered:
+                alternatives = sorted(alternatives)
             result["alternatives"] = {
                 "peers": tuple(v.station(m) for m in alternatives if m != machine)
             }
         return result
     if request.stage == "service":
-        return {"downstream": relation(v, action[0])}
+        return {"downstream": relation(v, action[0], ordered=ordered)}
     jobs = []
-    for job in v.supply(request.owner):
+    supply = v.supply(request.owner)
+    if ordered:
+        supply = sorted(supply)
+    for job in supply:
         row = f.jobs[job]
         machine = f.station.get(request.owner)
         on_machine = machine is not None and row["location"] == machine
@@ -242,13 +306,34 @@ def social(v, request, candidate):
         jobs.append(
             {
                 "condition": condition,
-                "downstream": relation(v, job, machine if on_machine else None),
+                "downstream": relation(
+                    v, job, machine if on_machine else None, ordered=ordered
+                ),
             }
         )
     return {"jobs": tuple(jobs)}
 
 
-def create_observation(*, social_enabled=False):
+def create_observation(
+    *, social_enabled=None, social=None, extension_rule=None, peer=None
+):
+    """``extension_rule`` names one custom rule outside the catalog.
+
+    Its candidates carry an all-zero rule code, so the candidate width and the
+    codes of the catalog rules stay what they are without it.
+    """
+    if peer not in (None, "none", "full", "cand", "dest"):
+        raise ValueError("peer must be none, full, cand or dest")
+    hide_fields, hide_extra = peer in ("none", "dest"), peer in ("none", "cand")
+    extensions = (
+        set(extension_rule)
+        if isinstance(extension_rule, (list, tuple))
+        else {extension_rule}
+    )
+    settings = social_config(social, social_enabled)
+    enabled = settings.kind == "implicit"
+    ordered = settings.fusion == "concat"
+
     def observe(facts, request):
         v = view(facts)
         point = request.group + "." + request.stage
@@ -263,12 +348,26 @@ def create_observation(*, social_enabled=False):
         rows, modes, relations = [], [], []
         for candidate in request.candidates:
             rule = request.rule_audit["rules"][candidate.identity]["rule"]
-            prefix = "v2_"
-            rule = rule[len(prefix) :] if rule.startswith(prefix) else rule
-            code = rules.index(rule)
+            if rule in extensions:
+                code = None
+            else:
+                prefix = "v2_"
+                rule = rule[len(prefix) :] if rule.startswith(prefix) else rule
+                code = rules.index(rule)
             values = candidate_values(v, request, candidate, physical)
             if len(values) != FEATURES[point]:
                 raise ValueError(f"V2 field count mismatch: {point}")
+            if peer:
+                if point == "dispatcher.pickup":
+                    values = (*values, *pickup_destinations(v, candidate.action[0]))
+                if hide_fields or hide_extra:
+                    values = tuple(
+                        0.0
+                        if (hide_fields and i in PEER_FIELDS.get(point, ()))
+                        or (hide_extra and i >= FEATURES[point])
+                        else x
+                        for i, x in enumerate(values)
+                    )
             rows.append((*values, *(float(i == code) for i in range(len(rules)))))
             modes.append(
                 tuple(
@@ -277,8 +376,10 @@ def create_observation(*, social_enabled=False):
                 if request.group == "machine"
                 else ()
             )
-            if social_enabled:
-                relations.append(freeze(social(v, request, candidate)))
+            if enabled:
+                relations.append(
+                    freeze(social_relations(v, request, candidate, ordered=ordered))
+                )
         return {
             "context": context(v, request),
             "candidates": tuple(rows),

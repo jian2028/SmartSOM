@@ -1,0 +1,82 @@
+action_representation:
+  default: rules
+  merge_aliases: false
+  rules:
+    machine.process:
+    - v2_CR
+    pre.accept:
+    - v2_EDD
+    pre.service:
+    - v2_EDD
+    post.accept:
+    - v2_NVF
+    input.accept:
+    - v2_NVF
+    post.service:
+    - v2_EDD
+    input.service:
+    - v2_EDD
+    dispatcher.pickup:
+    - v2_EDSF
+    dispatcher.delivery:
+    - v2_NDF
+  custom_rules:
+    v2_CR:
+      target: smartsom.representations.v2.rules.create_rule
+      params:
+        rule: CR
+    v2_EDD:
+      target: smartsom.representations.v2.rules.create_rule
+      params:
+        rule: EDD
+    v2_EDSF:
+      target: smartsom.representations.v2.rules.create_rule
+      params:
+        rule: EDSF
+    v2_NDF:
+      target: smartsom.representations.v2.rules.create_rule
+      params:
+        rule: NDF
+    v2_NVF:
+      target: smartsom.representations.v2.rules.create_rule
+      params:
+        rule: NVF
+control: base
+decision_protocol:
+  count_scale: 20.0
+  dispatcher:
+    pickup:
+      allow_empty_wait: false
+  distance_scale: 50.0
+  post:
+    accept:
+      allow_stop: false
+  pre:
+    accept:
+      allow_stop: false
+  quality_penalty: 1000.0
+  reevaluate_ticks: 10
+  time_scale: 200.0
+  auto_accept_uncontested: true
+production:
+  default: random
+  bindings: {}
+  policies:
+    random:
+      kind: policy
+      observation:
+        target: smartsom.observations.rules.create_random_observation
+      implementation:
+        target: smartsom.policies.random.create_policy
+reward:
+  target: smartsom.rewards.completion.create_reward
+  params:
+    makespan_weight: 1.0
+    tardiness_weight: 1.0
+    scale: 1000.0
+    truncation_fixed_penalty: 10.0
+    truncation_unfinished_weight: 10.0
+schema: smartsom.algorithm-components/v2
+traffic:
+  mover:
+    target: smartsom.traffic.rule_mover.create_mover

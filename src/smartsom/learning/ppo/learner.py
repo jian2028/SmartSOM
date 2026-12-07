@@ -45,6 +45,16 @@ class BasePPO:
                     model.critic[-1].weight.mul_(scale)
                     model.critic[-1].bias.mul_(scale)
         self.models = self.ownership.expand(self.models)
+        for group in self.groups:
+            path = getattr(self.ownership.options[group], "init_actor", None)
+            if path:
+                saved = torch.load(path, weights_only=False)
+                actor = {k: v for k, v in saved["state"].items() if not k.startswith("critic")}
+                for key in self.ownership.keys[group]:
+                    if key != saved["key"]:
+                        continue
+                    missing, unexpected = self.models[key].load_state_dict(actor, strict=False)
+                    assert not unexpected and all(k.startswith("critic") for k in missing), (key, missing, unexpected)
         self.optimizers = {
             key: torch.optim.Adam(
                 self.models[key].parameters(),
@@ -117,7 +127,11 @@ class BasePPO:
                     rows,
                     rewards,
                     self.ownership.options[group],
-                    terminal=terminal,
+                    terminal=terminal
+                    or (
+                        self.ownership.options[group].drain_deadline_terminal
+                        and getattr(rewards, "end_reason", None) == "drain_deadline"
+                    ),
                     final_critic=critic,
                     model_for=lambda request: self.models[self.ownership.key(request)],
                     split_stages=self.options.learning_policy.split_stages,
@@ -144,7 +158,11 @@ class BasePPO:
                     rows,
                     rewards,
                     settings,
-                    terminal=terminal,
+                    terminal=terminal
+                    or (
+                        settings.drain_deadline_terminal
+                        and getattr(rewards, "end_reason", None) == "drain_deadline"
+                    ),
                     final_critic=final_critic,
                     model_for=lambda request: self.models[self.ownership.key(request)],
                     split_stages=self.options.learning_policy.split_stages,

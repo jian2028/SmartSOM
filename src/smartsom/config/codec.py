@@ -112,6 +112,8 @@ def primitive(value):
             if not (
                 field.name == "processing_rounding"
                 and getattr(value, field.name) == "half_up"
+                or field.name == "rework"
+                and getattr(value, field.name) == "none"
                 or field.name == "processing_rate_multiplier"
                 and getattr(value, field.name) == 1
                 or field.name == "rush"

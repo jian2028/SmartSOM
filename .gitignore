@@ -50,3 +50,9 @@ htmlcov/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Local batch generators and generated pilot batch directories. The batch runner
+# records untracked files at launch and refuses queued members if they change.
+/scratch-*/
+/experiments/v*/pilot-*/
+/configs/algorithms/v4/small/sl-wave3/
