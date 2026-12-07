@@ -22,6 +22,7 @@
         "tests/unit/test_algorithm_components.py",
         "tests/unit/test_rule_combined.py",
         "tests/unit/test_rule_lookahead.py",
+        "tests/unit/test_dispatch_rules.py",
         "tests/unit/test_rework.py",
         "tests/unit/test_v4_menu_rule.py",
         "tests/unit/test_v2_direct_observation.py",

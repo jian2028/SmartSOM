@@ -47,7 +47,12 @@ jobs in its PRE buffer plus vehicles heading there plus one if its machine is
 not idle (needs the observation's ``context``), ties by distance. ``sequence``
 "downstream" starts, among the machine's jobs, one whose next machine has PRE
 room, then one whose next machine is starved, then the least loaded next
-machine, then the earliest due date (needs ``context``).
+machine, then the earliest due date (needs ``context``). ``sequence`` "EDD",
+"MDD", "CR" or "SLACK" (the Stage 3 machine menu) starts the job with the
+smallest due date, max(due, remaining work), due/remaining work or due less
+remaining work (time to due and public nominal work), ties by the job's normal
+time then identity; the mode is chosen as without ``sequence``. "EDD" is the
+Rule's own order.
 """
 
 import math
@@ -78,6 +83,14 @@ EXTENDED = (
     "wip_fast",
     "fleet_busy",
 )
+
+
+SEQUENCE = {
+    "EDD": lambda due, work: due,
+    "MDD": lambda due, work: max(due, work),
+    "CR": lambda due, work: due / work if work > 0 else math.inf,
+    "SLACK": lambda due, work: due - work,
+}
 
 
 class LookaheadRule(CombinedRule):
@@ -178,7 +191,42 @@ class LookaheadRule(CombinedRule):
 
         return min(jobs, key=key)
 
+    def _sequenced(self, request):
+        jobs = request.inputs["machine_jobs"]
+        order = SEQUENCE[self.sequence]
+        job = min(
+            jobs,
+            key=lambda j: (
+                order(jobs[j]["due_ticks"], jobs[j]["remaining_normal_ticks"]),
+                jobs[j]["normal_ticks"],
+                j,
+            ),
+        )
+        if self.mode or self.mode_rule is not None:
+            mode = self.mode or self._mode(
+                jobs,
+                job,
+                request.inputs.get("machine_context") if self._extended else None,
+            )
+            if any(c.action == (job, mode) for c in request.candidates):
+                return (job, mode)
+        # As the combined Rule: the critical-ratio mode, else normal, else fastest.
+        due, work = jobs[job]["due_ticks"], jobs[job]["remaining_normal_ticks"]
+        mode = "fast" if due < work else "normal" if 5 * due < 6 * work else "slow"
+        values = request.inputs["candidates"]
+        return min(
+            (c for c in request.candidates if c.action[0] == job),
+            key=lambda c: (
+                c.action[1] != mode,
+                c.action[1] != "normal",
+                values[c.identity]["nominal_duration"],
+                c.identity,
+            ),
+        ).action
+
     def choose(self, request, critic=None):
+        if request.group == "machine" and self.sequence in SEQUENCE:
+            return self._sequenced(request)
         if request.group == "machine" and self.sequence == "downstream":
             job = self._downstream_job(request)
             if self.mode or self.mode_rule is not None:
@@ -303,7 +351,7 @@ def create_policy(
         raise ValueError(f"unknown pickup rule: {pickup}")
     if delivery not in (None, "nearest", "least_loaded"):
         raise ValueError(f"unknown delivery rule: {delivery}")
-    if sequence not in (None, "downstream"):
+    if sequence not in (None, "downstream", *SEQUENCE):
         raise ValueError(f"unknown sequencing rule: {sequence}")
     return LookaheadRule(
         "rule", seed, mode, mode_rule, anticipate, pickup, delivery, sequence
