@@ -270,6 +270,23 @@ decision points whose action mode is `direct`; their physical candidates carry a
 all-zero rule code, so the candidate width equals the rules-mode width. This is
 development evidence, not a supported roadmap capability.
 
+Its optional `peer` parameter (development) selects how much of other agents'
+machine and buffer state the candidate vectors carry; widths never change, hidden
+fields are zero. Without `peer` the pickup candidate has 18 fields; any value
+appends five downstream-destination fields (18-22). `full` keeps everything.
+`none` hides pickup 11-15 (destination machine pre-work, processing, current
+work, blocked, down) and 18-22, and delivery 4-8 and 11-12 (machine state, PRE
+occupancy and quota, POST occupancy, blocked). `cand` hides only 18-22, `dest`
+only the pickup 11-15 and delivery fields. `local` hides what `none` hides plus
+the downstream fields of the `post.service` and `input.service` candidates
+(3: a downstream PRE buffer has room; 4: least downstream PRE work). `buffer`
+keeps destination buffer occupancy and room and hides machine status and queued
+PRE work: delivery keeps PRE occupancy and quota (7, 8) and hides 4-6 and 11-12;
+pickup hides 11-15 and 20-22 (20 is the least downstream load ratio) and keeps
+the deliverable fields 18-19; service candidates keep 3 and hide 4. Every level
+keeps the vehicle's own job, distances, vehicle counts at the destination, local
+traffic density and the source buffer's ready jobs, quota and POST occupancy.
+
 Custom rule declarations use `custom_rules.NAME: {path, factory, source_root}`,
 with `NAME` explicitly included in a role/stage subset. The factory declares
 `CONTRACT = "smartsom.rule/v1"` and returns a deterministic stateless callable

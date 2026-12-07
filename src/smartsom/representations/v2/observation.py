@@ -32,11 +32,31 @@ FEATURES = {
 # appends PEER_EXTRA destination fields to pickup candidates ("none": zeros).
 # Partial layouts: "cand" keeps PEER_FIELDS and zeroes the destination fields,
 # "dest" keeps the destination fields and zeroes PEER_FIELDS.
+# "local" hides what "none" hides plus the downstream fields of service
+# candidates (3: a downstream PRE buffer has room, 4: least downstream PRE
+# work). "buffer" keeps buffer state and hides machine state: delivery keeps
+# PRE occupancy and quota (7, 8), pickup keeps the two downstream-room
+# destination fields (18, 19), service keeps 3. Widths never change.
 PEER_FIELDS = {
     "dispatcher.pickup": (11, 12, 13, 14, 15),
     "dispatcher.delivery": (4, 5, 6, 7, 8, 11, 12),
 }
 PEER_EXTRA = {"dispatcher.pickup": 5}
+SERVICE_DOWNSTREAM = (3, 4)
+LEVEL_HIDDEN = {
+    "local": {
+        "dispatcher.pickup": (11, 12, 13, 14, 15, 18, 19, 20, 21, 22),
+        "dispatcher.delivery": PEER_FIELDS["dispatcher.delivery"],
+        "post.service": SERVICE_DOWNSTREAM,
+        "input.service": SERVICE_DOWNSTREAM,
+    },
+    "buffer": {
+        "dispatcher.pickup": (11, 12, 13, 14, 15, 20, 21, 22),
+        "dispatcher.delivery": (4, 5, 6, 11, 12),
+        "post.service": (4,),
+        "input.service": (4,),
+    },
+}
 
 
 def width(point, peer=None):
@@ -326,9 +346,10 @@ def create_observation(
     """
     if not isinstance(direct, bool):
         raise ValueError("direct must be a bool")
-    if peer not in (None, "none", "full", "cand", "dest"):
-        raise ValueError("peer must be none, full, cand or dest")
+    if peer not in (None, "none", "full", "cand", "dest", "local", "buffer"):
+        raise ValueError("peer must be none, full, cand, dest, local or buffer")
     hide_fields, hide_extra = peer in ("none", "dest"), peer in ("none", "cand")
+    hidden = LEVEL_HIDDEN.get(peer, {})
     extensions = (
         set(extension_rule)
         if isinstance(extension_rule, (list, tuple))
@@ -374,6 +395,10 @@ def create_observation(
                         or (hide_extra and i >= FEATURES[point])
                         else x
                         for i, x in enumerate(values)
+                    )
+                if point in hidden:
+                    values = tuple(
+                        0.0 if i in hidden[point] else x for i, x in enumerate(values)
                     )
             rows.append((*values, *(float(i == code) for i in range(len(rules)))))
             modes.append(

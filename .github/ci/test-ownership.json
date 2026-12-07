@@ -26,6 +26,7 @@
         "tests/unit/test_rework.py",
         "tests/unit/test_v4_menu_rule.py",
         "tests/unit/test_v2_direct_observation.py",
+        "tests/unit/test_v2_peer_levels.py",
         "tests/unit/test_v5_scenarios.py",
         "tests/unit/test_pibt_mover.py",
         "tests/unit/test_free_mover.py",
