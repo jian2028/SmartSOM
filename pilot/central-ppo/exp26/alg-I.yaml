@@ -1,0 +1,40 @@
+# Pilot exp26 I: exp22 alg unchanged; run script turns OFF the PPO mode-entropy floor (PILOT_MODE_ENT_FLOOR=0, COEF=0). exp22 training mode entropy sat at the 0.5 floor all 1000 episodes (~15% non-fast sampled), while eval is argmax fast. Fair: no teacher, default reward, no shaping, no CONWIP.
+schema: smartsom.algorithm-components/v2
+control: centralized
+production:
+  default: ppo
+  policies:
+    ppo:
+      kind: learning
+      observation:
+        target: smartsom.pilot_islc.create_observation
+      network:
+        target: smartsom.pilot_islc.create_network
+        params:
+          advance_only_when_idle: true
+      critic_observation:
+        target: smartsom.controllers.e1a.observation.create_critic_observation
+      learner:
+        target: smartsom.learning.ppo.create_learner
+        params:
+          update_trigger: episode
+          initialization: native
+          learning_rate: 3.0e-05
+          lr_final_fraction: 0.1
+          lr_decay_updates: 250
+          target_kl: 0.02
+          gamma: 1.0
+          learning_reward_scale: 0.001
+          epochs: 4
+          batch_size: 100
+          return_estimator: gae
+          gae_lambda: 0.95
+          clip: 0.2
+          entropy: 0.003
+reward:
+  target: smartsom.rewards.default.create_reward  # NOT patched in exp10 (PILOT_EXPECTED_QUALITY unset)
+action_representation:
+  default: direct
+traffic:
+  mover:
+    target: smartsom.traffic.rule_mover.create_mover
