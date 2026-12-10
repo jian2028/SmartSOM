@@ -1,0 +1,35 @@
+{
+  "checkpoint_sha256": "e456dafba1f6b30c45269a11fe3ba62ffe9f9c7a46e284c45720a436843546cc",
+  "episodes": 2000,
+  "physical_ticks": 9184962,
+  "run_id": "559b941357714d508cda4a32fe470567",
+  "schema": "smartsom.checkpoint-evidence/v1",
+  "source_sha256": "9d768e0d58ecd7e93fd8a000405a7c501ae113f3ed8f4760e952ceb91ac633eb",
+  "train_seed": 101,
+  "training_context": {
+    "definition": {
+      "condition_inputs": {},
+      "factory": "74315bcb020ae4a85609965372d853d2b50a0a07bfab9c7d93a805d1643729c0",
+      "non_sl_training": null,
+      "training": {
+        "budget_boundary": "complete_episode",
+        "condition_sampling": "balanced_cycle",
+        "drain_frozen": true,
+        "drain_ticks": 5000,
+        "train_episodes": 2000,
+        "train_ticks": 100000,
+        "training_conditions": [
+          "low"
+        ],
+        "training_seed_modulus": null,
+        "training_world_domain": "social-long-v1/world",
+        "training_world_prefix": [
+          "train"
+        ]
+      },
+      "workload": "edca99d3a194f6efd1da23472381c17b857c73100a16eb892d1eb71a24d407e9"
+    },
+    "schema": "smartsom.training-context/v1",
+    "sha256": "834bb79aee725ce6575e51b322ae3ef6454621a9a203b1c22ed617bd38f8bcf9"
+  }
+}

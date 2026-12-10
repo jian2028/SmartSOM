@@ -1,0 +1,5 @@
+schema: smartsom.experiment-meta/v1
+short_title: repro fixture 评估
+long_title: 跨机复现第 1 层：参考 seed-101 last.pt 在 k2-agv6-default 30 个设计世界上评估
+short_description: 用随包提供的参考检查点（repro/fixture/last.pt）评估，检验评估路径在不同机器上是否逐位一致。
+full_description: 设置与 pilot-p5dk2d6w10s-tests 的 sl-s101-last 相同（30 个设计世界 20101-20130，argmax），只把检查点换成随包固定的参考文件。开发用复现检查，非正式实验。

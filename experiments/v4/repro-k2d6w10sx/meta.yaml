@@ -1,0 +1,7 @@
+schema: smartsom.experiment-meta/v1
+short_title: p5 p5dk2d6w10sx 迁移 tw10
+long_title: p5 奖励权重（tardiness_weight 10）零样本迁移：p5dk2d6w10s 的 sl 模型（last.pt）到 med-k2-agv8-default,med-k2-agv10-default,med-k2-agv12-de
+short_description: p5 小图模型（奖励 tardiness_weight 10）不再训练，直接在中图同 K、不同车数上评测（世界 20101–20130），与
+  p4/v8 x 批次可比。
+full_description: p5 训练格 p5dk2d6w10s（tardiness_weight 10） 的 sl 模型（last.pt）在 med-k2-agv8-default,
+  med-k2-agv10-default, med-k2-agv12-default 上零样本评测；目标场景、评测模板与 v8 的 x 批次（make_v8x.py）相同，各臂沿用自身训练时的观测配置。开发用批次，非正式实验。

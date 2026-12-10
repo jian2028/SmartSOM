@@ -1,0 +1,163 @@
+# p5dk2d6w10sx: zero-shot pilot-p5dk2d6w10s k2-agv6-default sl seed-101 last.pt on med-k2-agv12-default (development, make_p5x.py).
+schema: smartsom.base-experiment/v1
+scenario: ../../../../../repro/configs/scenarios/medium-k2-agv12-pud-open-midio.yaml
+algorithm: ../../../../../repro/configs/algorithms/p5dk2d6w10sx/sl.yaml
+train_seeds:
+- 101
+train_episodes: 2000
+budget_boundary: complete_episode
+checkpoint_every_episodes: 100
+checkpoint_retention: best_last
+training_conditions:
+- low
+condition_sampling: balanced_cycle
+final_evaluation: true
+evaluation:
+  mode: limited
+  checkpoints: []
+  case_seconds: {}
+run:
+  task: evaluate
+  seconds: null
+  methods:
+  - configured
+  selection: argmax
+  split: test
+  action_seeds: 1
+  tune: 'off'
+  max_failures: 0
+  checkpoint: ../../../../../runs/repro/repro-k2d6w10s/trials/sl--0001/seed-101/last.pt
+batch:
+  stage: 1
+  parallel_files: 3
+concurrency:
+  mode: manual
+  max_concurrent: 3
+  evaluation_processes: 20
+  evaluation_cpus: 20
+tracking:
+  mode: online
+  project: SmartSOM
+  group: v4-repro-k2d6w10sx
+  variant: med-k2-agv12-default/sl-s101
+resources:
+  guard:
+    max_worker_rss_gib: 16
+    min_host_available_gib: 8
+    min_disk_free_gib: 2
+  cpus: 12
+  memory_gib: 32
+drain_ticks: 5000
+drain_frozen: true
+train_ticks: 100000
+training_world_domain: social-long-v1/world
+training_world_prefix:
+- train
+training_seed_modulus: null
+test:
+  seeds:
+  - 20101
+  - 20102
+  - 20103
+  - 20104
+  - 20105
+  - 20106
+  - 20107
+  - 20108
+  - 20109
+  - 20110
+  - 20111
+  - 20112
+  - 20113
+  - 20114
+  - 20115
+  - 20116
+  - 20117
+  - 20118
+  - 20119
+  - 20120
+  - 20121
+  - 20122
+  - 20123
+  - 20124
+  - 20125
+  - 20126
+  - 20127
+  - 20128
+  - 20129
+  - 20130
+  conditions:
+  - low
+sampling:
+  num_envs: 2
+  processes: 2
+  fragment_ticks: 256
+episode_end: drain_deadline
+validation:
+  unit: episodes
+  milestones:
+  - 200
+  - 400
+  - 600
+  - 800
+  - 1000
+  - 1200
+  - 1400
+  - 1600
+  - 1800
+  - 2000
+  modes:
+  - argmax
+  sample_action_seeds: 1
+  selection: argmax_delivery_cost
+  select_initial: false
+  seeds: 20
+  cost_metric: learning_cost
+  conditions:
+  - low
+matrix:
+  scenario.jobs.processing.base_ticks:
+  - A: 20.0
+    B: 20.0
+    C: 20.0
+    D: 20.0
+    E: 20.0
+    F: 20.0
+    G: 20.0
+    H: 20.0
+  scenario.jobs.arrivals.mean_interval_ticks:
+  - 7.14
+  scenario.jobs.due_dates.mixture:
+  - - - 1.0
+      - 1.5
+      - 3.5
+  scenario.factory.machines.defaults.breakdown.repair:
+  - scale: 30.0
+    lower: 5.0
+    upper: 90.0
+  scenario.factory.machines.defaults.breakdown.intervals.low:
+  - scale: 606.0
+    lower: 60.5
+    upper: 1818.0
+  scenario.factory.buffer_defaults.machine_pre.storage.capacity:
+  - 4
+  scenario.factory.buffer_defaults.machine_post.storage.capacity:
+  - 4
+  algorithm.traffic.mover.target:
+  - smartsom.traffic.pibt_mover.create_mover
+  algorithm.production.policies.dqn.learner.params.epochs:
+  - 10
+  algorithm.production.policies.dqn.learner.params.batch_size:
+  - 64
+  algorithm.production.policies.dqn.learner.params.return_estimator:
+  - gae
+  algorithm.production.policies.dqn.learner.params.gae_lambda:
+  - 0.95
+  scenario.jobs.orders.total:
+  - 600
+  scenario.factory.machines.defaults.quality_modes:
+  - - quality_mode_id: normal
+      time_scale: '1'
+      error_rate: '0.02'
+  scenario.jobs.rework:
+  - scrap_inline

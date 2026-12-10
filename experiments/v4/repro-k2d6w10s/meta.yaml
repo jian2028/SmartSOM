@@ -1,0 +1,7 @@
+schema: smartsom.experiment-meta/v1
+short_title: p5 p5dk2d6w10s 训练 tw10
+long_title: p5 奖励权重：k2-agv6-default 训练，奖励 tardiness_weight 10，臂 sl，种子 101,102,103，2000
+  回合
+short_description: p5：v8 Variant D（同 p4 生成器）上只把奖励 tardiness_weight 10，检验加大延误项权重能否降低延误。
+full_description: 与 make_p4.py 生成的 p4 配置完全相同（Variant D，学习率 3e-5 固定，验证步长 200，best_last），唯一差别是
+  reward.params.tardiness_weight = 10（makespan_weight 1.0、scale 1000、截断罚 10/10 不变）。开发用批次，非正式实验。
