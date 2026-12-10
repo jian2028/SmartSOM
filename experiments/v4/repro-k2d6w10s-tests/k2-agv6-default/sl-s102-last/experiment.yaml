@@ -26,7 +26,7 @@ run:
   action_seeds: 1
   tune: 'off'
   max_failures: 0
-  checkpoint: ../../../../../runs/repro/repro-k2d6w10s/trials/sl--0001/seed-102/last.pt
+  checkpoint: ../../../../../runs/repro/repro-k2d6w10s/v4/repro-k2d6w10s/k2-agv6-default/trials/sl--0001/seed-102/last.pt
 batch:
   stage: 1
   parallel_files: 3
