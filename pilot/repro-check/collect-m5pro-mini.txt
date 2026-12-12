@@ -1,0 +1,56 @@
+wrote runs/repro/results/m5pro-mini.json: chip Apple M5 Pro, torch 2.14.0 (5 threads)
+seed 101: scientific_sha256 a61cab6afe31f075daa3e49f63881dffb42522d715129c79ab91dc55705d9fae [ok], 2000 episodes
+seed 102: scientific_sha256 b6d1a318d7a450a5d7629d8081ee9dd7511341d070ec484636f29b4747faff0c [compare with references below], 2000 episodes
+seed 103: scientific_sha256 eeb0a89368a30dc0cf12733c286e3979e2f8d4f61a0cd378cae3fdbb5c33de61 [compare with references below], 2000 episodes
+
+=== m5pro-mini vs mac-m5.json (Apple M5 Pro, torch 2.14.0)
+(a) fixture: 30/30 worlds bit-identical tardiness
+(b) seed 101: identical through 2000 episodes (here 2000, ref 2000)
+(b) seed 102: identical through 2000 episodes (here 2000, ref 2000)
+(b) seed 103: identical through 2000 episodes (here 2000, ref 2000)
+    seed 101 scientific same, implementation same
+    seed 102 scientific same, implementation same
+    seed 103 scientific same, implementation same
+(c) target                    seed           here            ref
+    test k2-agv6               101    38.97 ( 0u)    38.97 ( 0u)
+    test k2-agv6               102    39.27 ( 0u)    39.27 ( 0u)
+    test k2-agv6               103    39.52 ( 0u)    39.52 ( 0u)
+    test k2-agv6              mean          39.26          39.26
+    med-k2-agv10-default       101    91.67 ( 0u)    91.67 ( 0u)
+    med-k2-agv10-default       102    63.20 ( 0u)    63.20 ( 0u)
+    med-k2-agv10-default       103   108.79 ( 0u)   108.79 ( 0u)
+    med-k2-agv10-default      mean          87.88          87.88
+    med-k2-agv12-default       101    41.97 ( 0u)    41.97 ( 0u)
+    med-k2-agv12-default       102    32.27 ( 0u)    32.27 ( 0u)
+    med-k2-agv12-default       103    36.71 ( 0u)    36.71 ( 0u)
+    med-k2-agv12-default      mean          36.98          36.98
+    med-k2-agv8-default        101   370.71 ( 2u)   370.71 ( 2u)
+    med-k2-agv8-default        102   321.02 ( 0u)   321.02 ( 0u)
+    med-k2-agv8-default        103   434.71 (13u)   434.71 (13u)
+    med-k2-agv8-default       mean         375.48         375.48
+
+=== m5pro-mini vs server.json (AMD Ryzen 9 9950X 16-Core Processor, torch 2.14.0+cpu)
+(a) fixture: 0/0 worlds bit-identical tardiness
+(b) seed 101: first different episode 5 (here [236.44, -236.43999999999733, 6518, 5441], ref [263.22333333333336, -263.22333333333296, 6488, 5382])
+(b) seed 102: first different episode 7 (here [128.98, -128.9799999999997, 6512, 5250], ref [169.07666666666665, -169.07666666666643, 6541, 5369])
+(b) seed 103: first different episode 9 (here [332.30333333333334, -332.3033333333375, 6374, 5017], ref [338.6766666666667, -338.67666666666855, 6401, 5143])
+    seed 101 scientific same, implementation same
+    seed 102 scientific same, implementation same
+    seed 103 scientific same, implementation same
+(c) target                    seed           here            ref
+    test k2-agv6               101    38.97 ( 0u)    40.55 ( 0u)
+    test k2-agv6               102    39.27 ( 0u)    39.23 ( 0u)
+    test k2-agv6               103    39.52 ( 0u)    41.00 ( 0u)
+    test k2-agv6              mean          39.26          40.26
+    med-k2-agv10-default       101    91.67 ( 0u)    99.74 ( 0u)
+    med-k2-agv10-default       102    63.20 ( 0u)   135.46 ( 1u)
+    med-k2-agv10-default       103   108.79 ( 0u)   115.26 ( 0u)
+    med-k2-agv10-default      mean          87.88         116.82
+    med-k2-agv12-default       101    41.97 ( 0u)    36.84 ( 0u)
+    med-k2-agv12-default       102    32.27 ( 0u)    48.13 ( 0u)
+    med-k2-agv12-default       103    36.71 ( 0u)    42.52 ( 0u)
+    med-k2-agv12-default      mean          36.98          42.50
+    med-k2-agv8-default        101   370.71 ( 2u)   413.25 ( 0u)
+    med-k2-agv8-default        102   321.02 ( 0u)   378.26 (29u)
+    med-k2-agv8-default        103   434.71 (13u)   433.80 ( 0u)
+    med-k2-agv8-default       mean         375.48         408.44
